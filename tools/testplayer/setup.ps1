@@ -10,14 +10,21 @@ $web = Start-Process python "-m http.server 8917 --bind 127.0.0.1 -d `"$rel`"" -
 $env:UTAGE_FROM = $env:UTAGE_UPDATE_FROM = 'http://127.0.0.1:8917'
 $exe = "$env:LOCALAPPDATA\Programs\Utage\Utage.exe"
 function Running { @(Get-CimInstance Win32_Process -Filter "Name='Utage.exe'" | Where-Object ExecutablePath -eq $exe) }
-function Until($what, $test) { for ($i = 0; $i -lt 40; $i++) { if (& $test) { Write-Host "ok: $what (${i}s)"; return }; Start-Sleep 1 }; Get-Process | Where-Object Name -like '*tage*' | Format-Table Id, Name, WorkingSet64, MainWindowTitle | Out-String | Write-Host; Start-Process $exe '--status' -Wait -RedirectStandardOutput status.txt; Get-Content status.txt | Write-Host; Get-ChildItem "$env:LOCALAPPDATA\Utage\Cache\art" -ErrorAction SilentlyContinue | Out-String | Write-Host; Test-Path "$env:SystemRoot\System32\mfreadwrite.dll" | Write-Host; throw "not within 40 s: $what" }
+function Until($what, $test) { for ($i = 0; $i -lt 40; $i++) { if (& $test) { Write-Host "ok: $what (${i}s)"; return }; Start-Sleep 1 }; Get-Process | Where-Object Name -like '*tage*' | Format-Table Id, Name, WorkingSet64, MainWindowTitle | Out-String | Write-Host; Says; Start-Process $exe '--status' -Wait -RedirectStandardOutput status.txt; Get-Content status.txt | Write-Host; Get-ChildItem "$env:LOCALAPPDATA\Utage\Cache\art" -ErrorAction SilentlyContinue | Out-String | Write-Host; Test-Path "$env:SystemRoot\System32\mfreadwrite.dll" | Write-Host; throw "not within 40 s: $what" }
+function Says { # the text in Utage's own windows, such as a message box
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  Running | ForEach-Object {
+    $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$_.ProcessId)
+    [Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', $c) | ForEach-Object { Write-Host "window text: $($_.Current.Name)" }
+  }
+}
 try {
   Start-Sleep 2
   Invoke-Expression (Get-Content -Raw website\install.ps1)
   Until 'installed and started' { Running }
   if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Utage.lnk")) { throw 'no Start menu entry' }
   # These machines have no graphics driver: without this one, Utage says so in a message and waits for a click.
-  Start-Process $exe '--quit' -Wait; Until 'quit' { -not (Running) }
+  Start-Sleep 3; Says; Stop-Process -Id (Running).ProcessId -Force; Until 'closed' { -not (Running) }
   Copy-Item run\opengl32.dll (Split-Path $exe); Start-Process $exe '--background'; Until 'started again' { Running }
   $song = Start-Process "build\Release\utage-testplayer.exe" -PassThru -WindowStyle Hidden
   Start-Process $exe '--show' -Wait
