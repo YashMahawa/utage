@@ -7,7 +7,7 @@
 
 <p align="center"><a href="https://utage.vexlor.dev"><b>utage.vexlor.dev</b></a></p>
 
-<p align="center"><a href="https://utage.vexlor.dev/#film"><img src="website/assets/film.jpg" width="860" alt="Utage showing Blinding Lights with the words lighting as they are sung. Opens the film."></a><br><a href="https://utage.vexlor.dev/#film">Watch the 58-second film</a></p>
+<p align="center"><a href="https://utage.vexlor.dev/#film"><img src="website/assets/film.jpg" width="860" alt="Utage showing Blinding Lights with the words lighting as they are sung. Opens the film."></a><br><a href="https://utage.vexlor.dev/#film">Watch the 46-second film</a></p>
 
 <p align="center">
   <a href="https://github.com/YashMahawa/utage/actions/workflows/ci.yml"><img src="https://github.com/YashMahawa/utage/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -144,6 +144,6 @@ On Windows (Visual Studio with the Clang tools) use `cmake -B build -T ClangCL`;
 
 [SDL](https://libsdl.org), [FreeType](https://freetype.org), [HarfBuzz](https://harfbuzz.github.io), [FriBidi](https://github.com/fribidi/fribidi), [ICU](https://icu.unicode.org), [stb_image](https://github.com/nothings/stb) and Google Sans Flex ([OFL](assets/GoogleSansFlex-OFL.txt)). The lyric motion began in the author's fork of [Caelestia](https://github.com/caelestia-dots/shell).
 
-Film music: "Neon" by [Scott Buckley](https://www.scottbuckley.com.au), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened. The songs, lyrics and covers shown belong to their owners and appear only to show the app; Utage is not connected to them.
+The film's music was written for it, played on the free VSCO 2 Community Edition orchestra (CC0). The songs, lyrics and covers shown belong to their owners and appear only to show the app; Utage is not connected to them.
 
 GPL-3.0. See [LICENSE](LICENSE).
