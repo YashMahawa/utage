@@ -24,6 +24,7 @@ endforeach()
 foreach(x ZLIB BZIP2 PNG HARFBUZZ BROTLI)
   set(FT_DISABLE_${x} ON)
 endforeach()
+set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE) # an old-style option, which ignores plain variables
 foreach(x ANIM_UTILS CWEBP DWEBP GIF2WEBP IMG2WEBP VWEBP WEBPINFO WEBPMUX LIBWEBPMUX EXTRAS)
   set(WEBP_BUILD_${x} OFF)
 endforeach()
