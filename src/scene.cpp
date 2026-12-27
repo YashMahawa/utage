@@ -56,6 +56,7 @@ void Scene::open() {
     coverIn.set(0.86f); coverIn.go(1, 1100, Ease::Expo, 40);
     activity();
 }
+void Scene::reopen() { enter.set(0); open(); }
 void Scene::close() { active = false; menu.clear(); if (enter.at() >= 0.999f && S.closing > 0.5f) way = int(S.closing) - 1; enter.go(0, S.openMs * (way ? 0.58f : 0.42f), Ease::InOutSine); }
 bool Scene::closed() const { return !active && enter.at() <= 0.001f; }
 void Scene::activity() { lastMove = Clock::t; chrome.go(1, 280); }

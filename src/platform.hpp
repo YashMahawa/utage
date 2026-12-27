@@ -28,6 +28,7 @@ void focusOverlay(SDL_Window* w);
 struct Snapshot { uint32_t display = 0; int w = 0, h = 0; std::vector<uint8_t> px; };
 std::vector<Snapshot> snapshots();
 void beforeFrame(SDL_Window* w);                                                 // with its context current
+void veil(SDL_Window* w);                                                        // unseen until its first picture is ready
 void afterFrame(SDL_Window* w);
 void setOpaque(SDL_Window* w, bool solid);                                      // solid: the desktop below need not be drawn
 // ---- global shortcut ----

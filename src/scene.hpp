@@ -23,7 +23,7 @@ public:
 
     bool showIdle = false;               // settings preview of the idle scene
     void setDemo(bool on);
-    void open();                         // starts the entrance
+    void open(); void reopen();                         // starts the entrance
     void close();
     bool closed() const;                 // exit finished
     void fluidAgain(float w, float h) { look.vignette = 0; gfx.fluid(look, w, h, 10); } // same colours, another shape

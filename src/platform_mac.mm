@@ -81,7 +81,6 @@ void dress(SDL_Window* w, float r, float g, float b) {
     n.backgroundColor = [NSColor colorWithSRGBRed:r green:g blue:b alpha:1];
     n.colorSpace = NSColorSpace.sRGBColorSpace;
 }
-static int drawn;
 SDL_Window* openOverlay(int choice) {
     @autoreleasepool {
         NSArray<NSScreen*>* all = NSScreen.screens;
@@ -108,7 +107,6 @@ SDL_Window* openOverlay(int choice) {
             if (cid && blur) blur(cid(), n.windowNumber, int(S.seeBlur * 0.8f));
         }
         n.opaque = NO; n.backgroundColor = NSColor.clearColor;
-        n.alphaValue = 0; drawn = 0;
         overlay = w;
         SDL_SyncWindow(w);
         return w;
@@ -137,9 +135,11 @@ void beforeFrame(SDL_Window* w) {
     const GLint solid = w != overlay;
     [c setValues:&solid forParameter:NSOpenGLContextParameterSurfaceOpacity];
 }
-// The window stays invisible until its first picture is ready.
+static NSInteger veiled = -1; static int drawn;
+void veil(SDL_Window* w) { NSWindow* n = native(w); n.alphaValue = 0; veiled = n.windowNumber; drawn = 0; }
 void afterFrame(SDL_Window* w) {
-    if (w == overlay && native(w).alphaValue < 1 && ++drawn > 1) native(w).alphaValue = 1;
+    if (veiled < 0 || native(w).windowNumber != veiled || ++drawn < 2) return;
+    native(w).alphaValue = 1; veiled = -1;
 }
 void setOpaque(SDL_Window*, bool) {}
 std::vector<Snapshot> snapshots() { return {}; } // would need the screen recording permission

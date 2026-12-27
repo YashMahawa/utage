@@ -194,7 +194,11 @@ void closeOverlay(SDL_Window* w) {
 }
 void focusOverlay(SDL_Window* w) { SDL_RaiseWindow(w); SetForegroundWindow(native(w)); SetFocus(native(w)); }
 void beforeFrame(SDL_Window*) {}
-void afterFrame(SDL_Window*) {}
+// Windows shows a new window before anything is drawn in it, which flashes black or white.
+static HWND veiled; static int drawn;
+static void cloak(HWND h, BOOL on) { DwmSetWindowAttribute(h, DWMWA_CLOAK, &on, sizeof on); }
+void veil(SDL_Window* w) { if (veiled) cloak(veiled, FALSE); veiled = native(w); drawn = 0; cloak(veiled, TRUE); }
+void afterFrame(SDL_Window* w) { if (veiled && native(w) == veiled && ++drawn > 1) { cloak(veiled, FALSE); veiled = nullptr; } }
 void setOpaque(SDL_Window*, bool) {}
 std::vector<Snapshot> snapshots() {
     std::vector<Snapshot> out;

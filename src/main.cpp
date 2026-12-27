@@ -107,17 +107,19 @@ struct Shell {
     void show() {
         if (showing) return;
         if (!startVideo()) return;
-        if (!overlay) { look(); overlay = plat::openOverlay(int(S.screen)); }
+        if (!overlay) { look(); overlay = plat::openOverlay(int(S.screen)); fresh = 2; }
         if (!overlay || !startGl(overlay)) { SDL_Log("overlay: %s", SDL_GetError()); if (overlay) plat::closeOverlay(overlay); overlay = nullptr; return; }
         SDL_GL_SetSwapInterval(1);
         if (!scene) { scene = std::make_unique<Scene>(*gfx, *text, false); scene->exit = [this] { hide(); }; scene->settings = [this] { hide(); openWindow(); }; }
         if (!sceneOwnsGpu) { scene->loseGpu(); sceneOwnsGpu = true; }
+        plat::veil(overlay);
         SDL_ShowWindow(overlay);
         plat::focusOverlay(overlay);
         Clock::t = now(); lastFrame = 0;
         showing = true;
         scene->open();
     }
+    int fresh = 0; // first pictures of a new overlay
     void hide() { if (showing) { showing = false; scene->close(); SDL_ShowCursor(); } }
     void openWindow() {
         if (!startVideo()) return;
@@ -143,6 +145,7 @@ struct Shell {
         plat::presence(true);
         plat::dress(window, 0.07f, 0.07f, 0.08f);
         if (!overlay) look();
+        plat::veil(window);
         SDL_ShowWindow(window);
         SDL_RaiseWindow(window);
         SDL_StartTextInput(window);
@@ -203,6 +206,8 @@ struct Shell {
         worst = std::max(worst, spent);
         SDL_GL_SwapWindow(w);
         plat::afterFrame(w);
+        // The first pictures prepare the graphics and can take longer than the opening itself, which must still be seen.
+        if (w == overlay && showing && fresh) { fresh--; Clock::t = now(); lastFrame = 0; scene->reopen(); }
         trace[traceAt] = {start, at, spent, now() - start - spent, w == overlay ? double(scene->lyricOffset()) : 0}; traceAt = (traceAt + 1) % trace.size();
         if (++frames, start - fpsAt >= 1) { fps = frames / (start - fpsAt); frames = 0; fpsAt = start; }
         if (overlay && !showing && scene->closed()) {
