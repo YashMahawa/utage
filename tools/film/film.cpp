@@ -111,6 +111,28 @@ int main(int argc, char** argv) {
     const std::string enc = "ffmpeg -v error -y -f rawvideo -pix_fmt rgba -s " + std::to_string(w) + "x" + std::to_string(h) + " -r 60 -i - -vf vflip,format=" + (still ? "rgb24 -frames:v 1 '" : "yuv444p -c:v libx264 -preset ultrafast -crf 8 -color_range tv '") + out + "'";
     // The overlay's transparency goes to a second, grey film: out.mp4.alpha.mp4
     const std::string grey = "ffmpeg -v error -y -f rawvideo -pix_fmt rgba -s " + std::to_string(w) + "x" + std::to_string(h) + " -r 60 -i - -vf vflip,alphaextract,format=gray -c:v libx264 -preset ultrafast -crf 8 '" + out + ".alpha.mp4'";
+    if (out == "bench") { // how long the graphics chip needs per frame; nothing is written
+        auto finish = reinterpret_cast<void (APIENTRY*)()>(SDL_GL_GetProcAddress("glFinish"));
+        auto name = reinterpret_cast<const GLubyte* (APIENTRY*)(GLenum)>(SDL_GL_GetProcAddress("glGetString"));
+        std::vector<double> all, own;
+        const double zero = filmClock;
+        for (int f = 0; f < int(end * 60); f++) {
+            filmClock = zero + f / 60.0;
+            Clock::dt = 1 / 60.f; Clock::t = Clock::frame = now(); Clock::moving = false; Clock::speed = S.motionSpeed / 100;
+            const Uint64 a = SDL_GetTicksNS();
+            drain(); lyricTick(app.lyrics); app.art.tick(); app.tick();
+            gfx.begin(w, h, scale);
+            if (scene) scene->draw(w / scale, h / scale); else panel->draw(w / scale, h / scale);
+            gfx.end(); Clock::frame = 0;
+            const Uint64 b = SDL_GetTicksNS();
+            finish();
+            if (f > 5) { own.push_back(double(b - a) / 1e6); all.push_back(double(SDL_GetTicksNS() - a) / 1e6); }
+        }
+        std::sort(all.begin(), all.end()); std::sort(own.begin(), own.end());
+        auto at = [](const std::vector<double>& v, double q) { return v[size_t(q * double(v.size() - 1))]; };
+        printf("%s, %dx%d: typical %.2f ms, slowest 1%% %.2f ms, processor part %.2f ms (%zu frames)\n", reinterpret_cast<const char*>(name(GL_RENDERER)), w, h, at(all, 0.5), at(all, 0.99), at(own, 0.5), all.size());
+        fflush(nullptr); _Exit(0);
+    }
     FILE* seen = alpha && !still ? popen(grey.c_str(), "w") : nullptr;
     FILE* pipe = popen(enc.c_str(), "w"); FILE* track = still ? nullptr : fopen((out + ".mouse").c_str(), "w");
     std::vector<uint8_t> px(size_t(w) * h * 4);

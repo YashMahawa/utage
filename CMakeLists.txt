@@ -62,18 +62,6 @@ if(UNIX AND NOT APPLE)
   target_link_options(utage PRIVATE -Wl,--gc-sections)
 endif()
 
-if(UNIX AND NOT APPLE) # frame-by-frame renderer for films and screenshots; not installed
-  get_target_property(SRC utage SOURCES)
-  list(FILTER SRC EXCLUDE REGEX "main.cpp|media_mpris.cpp|sysvolume_pulse.cpp")
-  add_executable(utage-film EXCLUDE_FROM_ALL tools/film/film.cpp ${SRC})
-  target_include_directories(utage-film PRIVATE $<TARGET_PROPERTY:utage,INCLUDE_DIRECTORIES>)
-  target_link_libraries(utage-film PRIVATE $<TARGET_PROPERTY:utage,LINK_LIBRARIES>)
-  target_compile_definitions(utage-film PRIVATE UTAGE_FILM UTAGE_SOURCE_ASSETS="${CMAKE_SOURCE_DIR}/assets" UTAGE_BUILD_DIR="${CMAKE_BINARY_DIR}")
-  if(WEBP_FOUND)
-    target_compile_definitions(utage-film PRIVATE UTAGE_WEBP)
-  endif()
-endif()
-
 if(APPLE)
   enable_language(OBJC OBJCXX)
   include(cmake/bundled.cmake)
@@ -97,6 +85,18 @@ if(WIN32)
   target_link_libraries(utage PRIVATE icu dwrite dwmapi shell32 ole32 oleaut32 uuid user32 gdi32 advapi32 runtimeobject windowsapp propsys)
   set_target_properties(utage PROPERTIES WIN32_EXECUTABLE ON OUTPUT_NAME Utage)
   target_link_options(utage PRIVATE /MANIFEST:NO /OPT:REF /OPT:ICF)
+endif()
+
+if(UNIX) # frame-by-frame renderer for films and screenshots; not installed
+  get_target_property(SRC utage SOURCES)
+  list(FILTER SRC EXCLUDE REGEX "main.cpp|media_[a-z]+[.]|sysvolume_|nowplaying")
+  add_executable(utage-film EXCLUDE_FROM_ALL tools/film/film.cpp ${SRC})
+  target_include_directories(utage-film PRIVATE $<TARGET_PROPERTY:utage,INCLUDE_DIRECTORIES>)
+  target_link_libraries(utage-film PRIVATE $<TARGET_PROPERTY:utage,LINK_LIBRARIES>)
+  target_compile_definitions(utage-film PRIVATE UTAGE_FILM UTAGE_SOURCE_ASSETS="${CMAKE_SOURCE_DIR}/assets" UTAGE_BUILD_DIR="${CMAKE_BINARY_DIR}")
+  if(WEBP_FOUND)
+    target_compile_definitions(utage-film PRIVATE UTAGE_WEBP)
+  endif()
 endif()
 
 if(APPLE) # a silent player that announces one song, for testing

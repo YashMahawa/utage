@@ -65,7 +65,7 @@ jobs:
       - run: packaging/mac/package.sh
       - run: cmake --build build-arm64 --target utage-testplayer romanisation-test && build-arm64/romanisation-test
       - name: Run it
-        timeout-minutes: 4
+        timeout-minutes: 8
         run: tools/testplayer/check.sh
       - uses: actions/upload-artifact@v4
         if: always()

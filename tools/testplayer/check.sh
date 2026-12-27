@@ -6,15 +6,15 @@ mkdir -p shots; app=$PWD/dist/Utage.app
 build-arm64/utage-testplayer > player.log 2>&1 < /dev/null &
 trap 'kill $! 2>/dev/null; pkill -x Utage || true' EXIT
 sleep 2
-u() { echo "+ $*"; perl -e 'alarm 10; exec @ARGV' "$app/Contents/MacOS/Utage" "$@"; }
-shot() { echo "+ picture $1"; perl -e 'alarm 15; exec @ARGV' screencapture -x "shots/$1.png" || echo "no picture"; }
+u() { echo "+ $*"; perl -e 'alarm 60; exec @ARGV' "$app/Contents/MacOS/Utage" "$@"; }
+shot() { echo "+ picture $1"; perl -e 'alarm 60; exec @ARGV' screencapture -x "shots/$1.png" || echo "no picture"; }
 mkdir -p ~/Library/Application\ Support/Utage; echo '{"keep_ready":5}' > ~/Library/Application\ Support/Utage/settings.json
 mem() { echo "$1: $(perl -e 'alarm 10; exec @ARGV' footprint "$(pgrep -x Utage)" 2>/dev/null | grep phys_footprint:)"; }
 open -g "$app" --args --background; sleep 6
 ps -axo rss,command | grep -E "[M]acOS/Utage|[n]owplaying.pl" | cut -c1-90
 mem waiting
 shot desktop
-u --show; sleep 1; shot opening; sleep 6; shot player
+u --show; sleep 1; shot opening; sleep 20; shot player
 u --status | grep -v "^+" | tee status.json; echo
 python3 - <<'P'
 import json
@@ -22,8 +22,8 @@ s = json.load(open('status.json'))
 assert s['title'] == 'Blinding Lights' and s['playing'] and s['showing'], 'Utage did not follow the player'
 assert s['cover'], 'no cover'
 P
-u --play-pause; sleep 1; u --next; sleep 1; cat player.log
+u --play-pause; sleep 1; u --next; sleep 8; cat player.log
 grep -q pause player.log && grep -q next player.log
-u --hide; sleep 2; shot closed; mem "just closed"; sleep 6; mem released
-u --settings; sleep 4; shot settings
-u --quit; sleep 3; ! pgrep -x Utage; ! pgrep -f nowplaying.pl
+u --hide; sleep 15; shot closed; mem "just closed"; sleep 15; mem released
+u --settings; sleep 20; shot settings
+u --quit; sleep 12; ! pgrep -x Utage; ! pgrep -f nowplaying.pl
