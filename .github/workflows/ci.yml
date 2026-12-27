@@ -36,9 +36,13 @@ jobs:
     runs-on: ${{ matrix.host }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with: { path: work/prefix, key: "linux-${{ matrix.arch }}-${{ hashFiles('packaging/linux/build.sh') }}" }
       - run: docker run --rm -v "$PWD:/src" -e WORK=/src/work -e "UTAGE_FLAGS=-DUTAGE_RELEASE=ON" ubuntu:22.04 /src/packaging/linux/build.sh && sudo chown -R "$USER" work dist
+      - uses: actions/cache/save@v4
+        if: always()
+        continue-on-error: true
+        with: { path: work/prefix, key: "linux-${{ matrix.arch }}-${{ hashFiles('packaging/linux/build.sh') }}" }
       - name: Install it on other distributions
         run: tools/testplayer/linux.sh ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4

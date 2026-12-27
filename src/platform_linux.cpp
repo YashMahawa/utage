@@ -7,6 +7,7 @@
 #endif
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
+#include <poll.h>
 #include <unistd.h>
 #include <wayland-client.h>
 #define namespace namespace_ // the generated C header uses it as a name
@@ -70,6 +71,14 @@ static const zwlr_layer_surface_v1_listener layerListener = {
     },
     [](void*, zwlr_layer_surface_v1*) { SDL_Event e{}; e.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED; e.window.windowID = overlay ? SDL_GetWindowID(overlay) : 0; SDL_PushEvent(&e); }};
 
+// wl_display_dispatch_queue_timeout(), which only newer systems have.
+static bool dispatchSoon(wl_display* d, wl_event_queue* q, int ms) {
+    if (wl_display_prepare_read_queue(d, q)) return wl_display_dispatch_queue_pending(d, q) >= 0;
+    wl_display_flush(d);
+    pollfd p{wl_display_get_fd(d), POLLIN, 0};
+    if (poll(&p, 1, ms) <= 0) { wl_display_cancel_read(d); return false; }
+    return wl_display_read_events(d) >= 0 && wl_display_dispatch_queue_pending(d, q) >= 0;
+}
 std::vector<Snapshot> snapshots() {
     std::vector<Snapshot> out;
     if (strcmp(SDL_GetCurrentVideoDriver(), "wayland")) return out;
@@ -120,7 +129,7 @@ std::vector<Snapshot> snapshots() {
     auto waiting = [&] { for (auto& s : shots) if (!s->done && !s->failed) return true; return false; };
     while (waiting() && now() < until) {
         timespec wait{0, long(std::max(0.001, until - now()) * 1e9)};
-        if (wl_display_dispatch_queue_timeout(d, q, &wait) <= 0) break;
+        if (!dispatchSoon(d, q, int(wait.tv_sec * 1000 + wait.tv_nsec / 1000000))) break;
     }
     for (auto& s : shots) {
         if (s->done && s->map) {
