@@ -129,7 +129,7 @@ const std::vector<Setting>& settingTable() {
         slide("keep_ready", "Stay ready for", "After closing. Reopens at once, uses more memory", S.keepReady, 0, 600, 10, "s");
         group = "Updates";
         toggle("auto_update", "Update by itself", "Looks once a day and installs while Utage is not in use", S.autoUpdate);
-        t.push_back({K::Action, page, group, "update", "Utage", "", nullptr, 0, 1, 1, "", {}, 0});
+        t.push_back({K::Action, page, group, "update", "Version", "", nullptr, 0, 1, 1, "", {}, 0});
         t.push_back({K::Action, page, group, "releases", "What changed", "Opens the list of versions on GitHub", nullptr, 0, 1, 1, "", {}, 0});
         group = "Storage";
         slide("cache_mb", "Storage limit", "Oldest lyrics and covers go first", S.cacheMb, 50, 2000, 50, "MB");

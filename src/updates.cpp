@@ -158,7 +158,7 @@ std::string label() {
     switch (state.stage) {
     case Stage::Checking: return "Looking";
     case Stage::Loading: return std::to_string(state.percent) + "%";
-    case Stage::Ready: return "Restart to update";
+    case Stage::Ready: return "Restart";
     default: return "Check now";
     }
 }
@@ -167,7 +167,7 @@ std::string help() {
     switch (state.stage) {
     case Stage::Current: return have + ", the newest one";
     case Stage::Loading: return "Downloading version " + state.version;
-    case Stage::Ready: return "Version " + state.version + " is ready. " + (S.autoUpdate > 0.5f ? "It also goes in by itself while Utage is not in use" : "Your settings stay as they are");
+    case Stage::Ready: return "Version " + state.version + " is ready";
     case Stage::Failed: return state.problem;
     default: return have;
     }

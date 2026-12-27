@@ -31,9 +31,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ arch: x64, on: ubuntu-latest }, { arch: arm64, on: ubuntu-24.04-arm }]
+        include: [{ arch: x64, host: ubuntu-latest }, { arch: arm64, host: ubuntu-24.04-arm }]
     name: linux ${{ matrix.arch }}, ready-made
-    runs-on: ${{ matrix.on }}
+    runs-on: ${{ matrix.host }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
