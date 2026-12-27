@@ -125,6 +125,7 @@ There is no account, no tracking and no server of ours. To find lyrics and cover
 
 - Linux: made and tested on Hyprland. Other Wayland desktops and X11 have had less testing.
 - Windows and macOS: new in 0.1.0 and tested mostly on virtual machines. Please [report](https://github.com/YashMahawa/utage/issues) what looks wrong on yours.
+- Japanese is spelled in Latin letters with the system's own dictionary: always on a Mac, on Windows when Japanese is among your languages (not tested yet). On Linux Japanese lyrics stay in Japanese.
 - macOS shows one player at a time, the one in Control Center.
 - Lyrics come from other people's services. Some songs have none, or only line-by-line timing.
 - Romanised text is worked out by rules, so a word can come out differently from how a singer would write it.
