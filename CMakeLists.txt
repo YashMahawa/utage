@@ -134,6 +134,7 @@ if(UTAGE_VIDEO AND (APPLE OR WIN32)) # the system's own decoder
     target_link_options(utage-video PRIVATE /MANIFEST:NO)
     install(TARGETS utage-video LIBRARY DESTINATION .)
   endif()
+  add_dependencies(utage utage-video)
 endif()
 if(APPLE)
   install(TARGETS utage BUNDLE DESTINATION .)
