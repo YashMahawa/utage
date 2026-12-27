@@ -27,7 +27,7 @@ endforeach()
 foreach(x ANIM_UTILS CWEBP DWEBP GIF2WEBP IMG2WEBP VWEBP WEBPINFO WEBPMUX LIBWEBPMUX EXTRAS)
   set(WEBP_BUILD_${x} OFF)
 endforeach()
-if(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64")
+if(WIN32 AND "${CMAKE_SYSTEM_PROCESSOR} ${CMAKE_GENERATOR_PLATFORM}" MATCHES "ARM64|arm64")
   set(WEBP_ENABLE_SIMD OFF) # its build file passes a flag no Windows compiler takes
 endif()
 FetchContent_MakeAvailable(sdl freetype webp harfbuzz fribidi)

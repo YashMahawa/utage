@@ -12,14 +12,31 @@
 <p align="center">
   <a href="https://github.com/YashMahawa/utage/actions/workflows/ci.yml"><img src="https://github.com/YashMahawa/utage/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-15151B.svg" alt="GPL-3.0 license"></a>
-  <img src="https://img.shields.io/badge/platform-linux-15151B.svg" alt="Linux">
+  <img src="https://img.shields.io/badge/platform-windows%20%7C%20macos%20%7C%20linux-15151B.svg" alt="Windows, macOS and Linux">
 </p>
 
 Utage (宴, a feast with singing) follows whatever your computer is playing and turns it into a full-screen view: the cover, a clear glass player and the lyrics, in colours taken from the cover. It is a small native program with its own drawing engine. There is no web engine and no large toolkit inside.
 
-**Linux works today.** Windows and macOS are next: the drawing code is shared, but the parts that talk to each system are not finished, so there is nothing to download for them yet.
+It runs on **Windows, macOS and Linux**, with the same engine and each system's own media controls, windows and shortcuts.
 
 ## Install
+
+| | |
+|---|---|
+| **Windows** 10 (1903) or 11 | [Installer](https://github.com/YashMahawa/utage/releases/latest/download/Utage-windows-x64-setup.exe), or [for ARM](https://github.com/YashMahawa/utage/releases/latest/download/Utage-windows-arm64-setup.exe) |
+| **macOS** 13 or later, Apple silicon and Intel | [Utage for Mac](https://github.com/YashMahawa/utage/releases/latest/download/Utage-macos.zip) |
+| **Linux** | build it with the two commands below |
+
+Open Utage once, then press <kbd>Alt</kbd>+<kbd>K</kbd> (<kbd>Option</kbd>+<kbd>K</kbd> on a Mac) while a song plays. Both the shortcut and starting with your computer are under **System** in its settings.
+
+The apps are not signed with a paid certificate, so each system asks once:
+
+- **Windows** may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
+- **macOS** will refuse the first time. Move Utage to Applications, try to open it, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
+
+`SHA256SUMS.txt` in each [release](https://github.com/YashMahawa/utage/releases) lists the checksums.
+
+### Linux
 
 Utage is built on your machine and installed for your user only.
 
@@ -85,25 +102,26 @@ Each one is a starting point. Change the typeface, size, glow, glass, background
 | lyrics button, top right | choose a source, or drag the timing ruler until the words match |
 | <kbd>Esc</kbd> | close |
 
-- **Follows any player** your desktop knows about (MPRIS): Spotify, browsers, music apps.
+- **Follows any player** your system knows about: Spotify, browsers, music apps. It uses the media controls in Windows, Now Playing on a Mac and MPRIS on Linux.
 - **Asks several lyric sources at once**, keeps the closest match in time and trims credits from the start.
 - **Spells other scripts in Latin letters**: Hindi and other Indian languages, Japanese, Korean, Chinese, Thai, Russian, Greek and more. On by default, one switch to turn off.
-- **Your own files**: put `Artist - Title.lrc` in `~/.config/utage/lyrics/`.
+- **Your own files**: put `Artist - Title.lrc` in the `lyrics` folder: `~/.config/utage` on Linux, `%APPDATA%\Utage` on Windows, `~/Library/Application Support/Utage` on a Mac.
 
 ## What it uses
 
 | | |
 |---|---|
-| Program | 1.7 MB, plus a 4 MB font. It uses the libraries your system already has |
-| Memory while it waits | about 10 MB of its own share (PSS). Tools that also count shared system libraries (RSS) show up to 27 MB. Measured on Arch Linux, December 2026 |
+@@MEM@@
 
 ## Privacy
 
-There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and Apple's and Deezer's search for covers. Results are kept in `~/.cache/utage`. Both kinds of lookup can be switched off in **Sources**.
+There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and Apple's and Deezer's search for covers. Results are kept in a cache folder on your computer. Both kinds of lookup can be switched off in **Sources**.
 
 ## Known limits
 
-- Made and tested on Hyprland. Other Wayland desktops and X11 have had less testing.
+- Linux: made and tested on Hyprland. Other Wayland desktops and X11 have had less testing.
+- Windows and macOS: new in 0.1.0 and tested mostly on virtual machines. Please [report](https://github.com/YashMahawa/utage/issues) what looks wrong on yours.
+- macOS shows one player at a time, the one in Control Center.
 - Lyrics come from other people's services. Some songs have none, or only line-by-line timing.
 - Romanised text is worked out by rules, so a word can come out differently from how a singer would write it.
 
@@ -113,6 +131,8 @@ There is no account, no tracking and no server of ours. To find lyrics and cover
 cmake -B build && cmake --build build -j4
 cmake --build build --target romanisation-test && ctest --test-dir build
 ```
+
+On Windows (Visual Studio with the Clang tools) use `cmake -B build -T ClangCL`; on a Mac run `packaging/mac/package.sh`. Both fetch the few libraries they need at fixed versions.
 
 `tools/film` is the renderer behind the film above: it runs the real view on a scripted clock and mouse, and writes every frame.
 

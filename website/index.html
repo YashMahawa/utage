@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Utage: lyrics for the whole screen</title>
-<meta name="description" content="Utage turns the song you are playing into a full-screen lyrics view, lit word by word. Free, open source and native, for Linux.">
+<meta name="description" content="Utage turns the song you are playing into a full-screen lyrics view, lit word by word. Free, open source and native, for Windows, macOS and Linux.">
 <link rel="canonical" href="https://utage.vexlor.dev/">
 <meta property="og:title" content="Utage: lyrics for the whole screen">
 <meta property="og:description" content="The song you are playing, lit word by word. Free, open source and native.">
@@ -29,7 +29,7 @@
   <div class="say">
     <h1>Lyrics for the <br>whole screen</h1>
     <p>Play a song anywhere, press one shortcut, and Utage lights every word as it’s sung.</p>
-    <p class="act"><a class="button" href="#install">Install on Linux</a><a class="plain" href="#film">Watch the film</a></p>
+    <p class="act"><a class="button get" href="#install">Download Utage</a><a class="plain" href="#film">Watch the film</a></p>
   </div>
 </section>
 
@@ -85,13 +85,29 @@
   <h2 class="in">Install it</h2>
   <div class="cols">
     <div class="in">
-      <p>Linux is ready today. Utage is built on your machine in a minute or two, for your user only.</p>
-      <div class="picker" role="group" aria-label="Your distribution"><button aria-pressed="true" data-d="arch">Arch</button><button aria-pressed="false" data-d="fedora">Fedora</button><button aria-pressed="false" data-d="ubuntu">Ubuntu</button></div>
+      <p>Free for Windows, macOS and Linux.</p>
+      <div class="picker" id="systems" role="group" aria-label="Your system"><button aria-pressed="true" data-s="windows">Windows</button><button aria-pressed="false" data-s="mac">Mac</button><button aria-pressed="false" data-s="linux">Linux</button></div>
     </div>
     <div class="in">
-      <pre><code id="cmd"></code></pre>
-      <button class="button" id="copy">Copy the commands</button>
-      <p>Then bind a key to <code>utage --toggle</code> in your desktop’s settings.</p>
+      <div class="sys" data-for="windows">
+        <a class="button" href="https://github.com/YashMahawa/utage/releases/latest/download/Utage-windows-x64-setup.exe">Download for Windows</a>
+        <p>Open it once, then press <b>Alt+K</b> while a song plays.</p>
+        <p>Windows 10 (1903) or 11. There is <a href="https://github.com/YashMahawa/utage/releases/latest/download/Utage-windows-arm64-setup.exe">a version for ARM</a> too.</p>
+        <p>Windows may warn that it doesn’t know the app, because it isn’t signed with a paid certificate. Choose More info, then Run anyway.</p>
+      </div>
+      <div class="sys" data-for="mac">
+        <a class="button" href="https://github.com/YashMahawa/utage/releases/latest/download/Utage-macos.zip">Download for Mac</a>
+        <p>Open it once, then press <b>Option+K</b> while a song plays.</p>
+        <p>macOS 13 or later, on Apple silicon and Intel.</p>
+        <p>Move Utage to Applications and try to open it. macOS will refuse the first time, because the app isn’t signed with a paid certificate. Go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
+      </div>
+      <div class="sys" data-for="linux">
+        <p>Utage is built on your machine in a minute or two, for your user only.</p>
+        <div class="picker" id="distros" role="group" aria-label="Your distribution"><button aria-pressed="true" data-d="arch">Arch</button><button aria-pressed="false" data-d="fedora">Fedora</button><button aria-pressed="false" data-d="ubuntu">Ubuntu</button></div>
+        <pre><code id="cmd"></code></pre>
+        <button class="button" id="copy">Copy the commands</button>
+        <p>Then bind a key to <code>utage --toggle</code> in your desktop’s settings.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -101,15 +117,15 @@
   <div class="tiles in">
     <details name="q" open><summary>Is it free?</summary><p>Yes. The code is open under GPL-3.0, with no account, no adverts and no tracking.</p></details>
     <details name="q"><summary>What does it send?</summary><p>To find lyrics and covers it sends the title, artist, album and length of the song to public lyric and cover services. Nothing goes to us, because there is no server of ours. You can switch the lookups off and use your own lyric files.</p></details>
-    <details name="q"><summary>When will Windows and Mac be ready?</summary><p>They are next. The drawing code is shared, but the parts that talk to each system are not finished, so there is nothing to download yet.</p></details>
-    <details name="q"><summary>Which desktops does it suit?</summary><p>It is made and tested on Hyprland. It should also run on other Wayland desktops and X11, but those have had less testing. Reports are welcome.</p></details>
+    <details name="q"><summary>Which players does it follow?</summary><p>Any player your system knows about: Spotify, browsers, music apps. It reads the media controls in Windows, Now Playing on a Mac, and MPRIS on Linux.</p></details>
+    <details name="q"><summary>How well is it tested?</summary><p>On Linux it is made and tested on Hyprland; other desktops have had less testing. The Windows and Mac versions are new and were tested mostly on virtual machines. Reports are welcome.</p></details>
     <details name="q"><summary>Is the music in the film from the app?</summary><p>No. Utage plays nothing itself; it follows your player. The film uses “Neon” by Scott Buckley, and the songs on screen are silent.</p></details>
   </div>
 </section>
 
 <section class="close">
   <h2 class="in">Put a song on</h2>
-  <div class="in"><p>Utage is Japanese for a feast, the kind with singing.</p><a class="button" href="#install">Install on Linux</a></div>
+  <div class="in"><p>Utage is Japanese for a feast, the kind with singing.</p><a class="button get" href="#install">Download Utage</a></div>
 </section>
 </main>
 <footer>

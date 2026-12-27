@@ -66,6 +66,7 @@ section{padding:clamp(88px,11vw,190px) var(--m)}
 .cols>div>*+*{margin-top:26px}
 .picker{display:flex;gap:10px;flex-wrap:wrap}.picker button{font:inherit;font-weight:600;color:var(--paper);background:#33333d;border:0;border-radius:99px;padding:12px 22px;cursor:pointer;transition:background .2s,transform .3s var(--out)}
 .picker button:hover{background:#4a4a56}.picker button:active{transform:scale(.95)}.picker [aria-pressed=true],.picker [aria-pressed=true]:hover{background:var(--peach);color:var(--ink)}
+.sys{display:grid;gap:22px;justify-items:start}.sys+.sys{margin-top:56px}[data-system] .sys{display:none;margin:0}[data-system=windows] [data-for=windows],[data-system=mac] [data-for=mac],[data-system=linux] [data-for=linux]{display:grid}.sys pre{margin:0;max-width:100%}
 pre{background:#26262f;border-radius:14px;padding:26px 28px;overflow-x:auto;font:450 var(--small)/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:1em}pre code{font-size:1em}
 .install .button{background:var(--peach);color:var(--ink)}.install .button:hover{background:#ffc861}

@@ -18,7 +18,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 MinVersion=10.0.18362
-OutputBaseFilename=Utage-{#Version}-windows-{#Arch}-setup
+OutputBaseFilename=Utage-windows-{#Arch}-setup
 SetupIconFile=..\icon\utage.ico
 UninstallDisplayIcon={app}\Utage.exe
 WizardStyle=modern

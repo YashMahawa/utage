@@ -1,7 +1,7 @@
 #!/bin/sh
-# Builds Utage.app for both kinds of Mac and zips it: packaging/mac/package.sh <version>
+# Builds Utage.app for both kinds of Mac and zips it: packaging/mac/package.sh
 set -e
-here=$(cd "$(dirname "$0")/../.." && pwd); v=${1:-dev}; out="$here/dist"; mkdir -p "$out"
+here=$(cd "$(dirname "$0")/../.." && pwd); out="$here/dist"; mkdir -p "$out"
 gen=""; command -v ninja >/dev/null && gen="-G Ninja"
 for a in arm64 x86_64; do
   cmake $gen -S "$here" -B "$here/build-$a" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=$a >/dev/null
@@ -21,5 +21,5 @@ fi
 codesign --force -s - "$app/Contents/Frameworks/libutage-nowplaying.dylib"
 codesign --force -s - "$app"
 codesign --verify --deep --strict "$app"
-ditto -c -k --keepParent "$app" "$out/Utage-$v-macos.zip"
+ditto -c -k --keepParent "$app" "$out/Utage-macos.zip"
 ls -la "$out"

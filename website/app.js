@@ -40,7 +40,7 @@ const NEED = {
   fedora: "sudo dnf install gcc-c++ cmake git SDL3-devel freetype-devel harfbuzz-devel fribidi-devel fontconfig-devel libicu-devel libcurl-devel libwebp-devel pulseaudio-libs-devel systemd-devel wayland-devel wayland-protocols-devel ffmpeg-free-devel",
   ubuntu: "sudo apt install g++ cmake git pkg-config libsdl3-dev libfreetype-dev libharfbuzz-dev libfribidi-dev libfontconfig-dev libicu-dev libcurl4-openssl-dev libwebp-dev libpulse-dev libsystemd-dev libwayland-dev libwayland-bin wayland-protocols libavformat-dev libavcodec-dev libswscale-dev",
 };
-const cmd = document.getElementById("cmd"), copy = document.getElementById("copy"), distros = $(".picker button");
+const cmd = document.getElementById("cmd"), copy = document.getElementById("copy"), distros = $("#distros button");
 const show = (d) => (cmd.textContent = NEED[d] + "\n\n" + GET);
 show("arch");
 distros.forEach((b) => b.addEventListener("click", () => { press(distros, b); show(b.dataset.d); }));
@@ -49,3 +49,13 @@ copy.addEventListener("click", async () => {
   catch { getSelection().selectAllChildren(cmd); copy.textContent = "Selected, now press Ctrl+C"; }
   setTimeout(() => (copy.textContent = "Copy the commands"), 2200);
 });
+
+// Shows the visitor's own system first; without this script all three are listed.
+const systems = $("#systems button"), install = document.getElementById("install");
+const NAMES = { windows: "Download for Windows", mac: "Download for Mac", linux: "Install on Linux" };
+const system = (s) => { install.dataset.system = s; press(systems, systems.find((b) => b.dataset.s === s)); };
+systems.forEach((b) => b.addEventListener("click", () => system(b.dataset.s)));
+const agent = navigator.userAgent, phone = /Android|iPhone|iPad|Mobile/.test(agent);
+const mine = phone ? "" : /Windows/.test(agent) ? "windows" : /Mac/.test(agent) ? "mac" : /Linux|X11/.test(agent) ? "linux" : "";
+system(mine || "windows");
+if (mine) $(".get").forEach((a) => (a.textContent = NAMES[mine]));
