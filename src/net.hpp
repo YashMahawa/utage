@@ -1,0 +1,17 @@
+// One background thread for HTTP and one for decoding and file work.
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+using MainFn = std::function<void()>;
+// Runs off the main thread with the body (empty on failure). The closure it
+// returns is then run on the main thread.
+using BodyFn = std::function<MainFn(std::string body)>;
+
+namespace net {
+void get(const std::string& url, int timeoutMs, BodyFn onBody, std::vector<std::string> headers = {});
+void work(std::function<MainFn()> job);
+void stop();
+std::string escape(const std::string& s);
+}

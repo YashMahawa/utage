@@ -1,0 +1,796 @@
+// Lyric parsers and the provider race, following Caelestia's SyllableLyrics.
+#include "lyrics.hpp"
+#include "../romanisation/romanise.hpp"
+#include "json.hpp"
+#include "net.hpp"
+#include "settings.hpp"
+#include "util.hpp"
+#include <cstring>
+#include <limits>
+
+namespace {
+constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+
+std::string entities(const std::string& s) {
+    if (s.find('&') == s.npos) return s;
+    std::string o;
+    for (size_t i = 0; i < s.size();) {
+        size_t e;
+        if (s[i] != '&' || (e = s.find(';', i)) == s.npos || e - i > 10) { o += s[i++]; continue; }
+        std::string n = s.substr(i + 1, e - i - 1);
+        if (n == "lt") o += '<'; else if (n == "gt") o += '>'; else if (n == "quot") o += '"';
+        else if (n == "apos") o += '\''; else if (n == "amp") o += '&'; else if (n == "nbsp") o += ' ';
+        else if (n[0] == '#') putCode(o, char32_t(n[1] == 'x' || n[1] == 'X' ? strtol(n.c_str() + 2, nullptr, 16) : strtol(n.c_str() + 1, nullptr, 10)));
+        else o += s.substr(i, e - i + 1);
+        i = e + 1;
+    }
+    return o;
+}
+std::string attr(std::string_view tag, std::string_view name) {
+    std::string want = std::string(name) + "=\"";
+    for (size_t p = 0; (p = tag.find(want, p)) != tag.npos; p++) {
+        if (p && !isSpace(tag[p - 1])) continue;
+        p += want.size();
+        size_t e = tag.find('"', p);
+        return std::string(tag.substr(p, e == tag.npos ? e : e - p));
+    }
+    return {};
+}
+double clockMs(std::string s) {
+    s = trim(s);
+    if (s.empty()) return kNan;
+    if (s.size() > 2 && s.substr(s.size() - 2) == "ms") return atof(s.c_str());
+    double total = 0;
+    size_t i = 0;
+    while (true) {
+        total = total * 60 + atof(s.c_str() + i);
+        size_t c = s.find(':', i);
+        if (c == s.npos) break;
+        i = c + 1;
+    }
+    return total * 1000;
+}
+std::string spaces(const std::string& s) { // runs of whitespace become one
+    std::string o;
+    for (char c : s) if (!isSpace(c)) o += c; else if (o.empty() || o.back() != ' ') o += ' ';
+    return o;
+}
+std::string join(const std::vector<Syllable>& w) { std::string t; for (auto& s : w) t += s.text; return squash(t); }
+void finish(LyricLine& l) {
+    if (!(l.dur > 0) && !l.words.empty()) l.dur = std::max(0.0, l.words.back().time + l.words.back().dur - l.time);
+}
+
+// Repairs word times so nothing lights before it is sung.
+void sanitize(std::vector<Syllable>& w, double start, double end) {
+    const int n = int(w.size());
+    if (!n) return;
+    const double lo = start - 1000, hi = end > start ? end + 1500 : 1e18;
+    std::vector<char> ok(n);
+    double last = -1e18;
+    for (int i = 0; i < n; i++) {
+        ok[i] = std::isfinite(w[i].time) && w[i].time > 0 && w[i].time >= lo && w[i].time <= hi;
+        if (!ok[i]) continue;
+        if (w[i].time + 1 < last) ok[i] = 0; else last = w[i].time;
+    }
+    auto weight = [&](int i) { return double(std::max<size_t>(1, toU32(trim(w[i].text)).size())); };
+    for (int k = 0; k < n;) {
+        if (ok[k]) { k++; continue; }
+        const int first = k;
+        while (k < n && !ok[k]) k++;
+        const double from = first ? w[first - 1].time + std::max(0.0, w[first - 1].dur) : start;
+        const double to = k < n ? w[k].time : end > from ? end : from + 400 * (k - first);
+        double sum = 0, cur = from;
+        for (int a = first; a < k; a++) sum += weight(a);
+        for (int b = first; b < k; b++) {
+            const double share = weight(b) / sum * std::max(0.0, to - from);
+            w[b].time = cur; w[b].dur = share; cur += share;
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        if (i && w[i].time < w[i - 1].time) w[i].time = w[i - 1].time;
+        const double next = i + 1 < n ? w[i + 1].time : end > w[i].time ? end : w[i].time + 600;
+        double d = w[i].dur;
+        if (!std::isfinite(d) || d <= 0) d = next - w[i].time;
+        w[i].dur = std::max(60.0, std::min(d, std::max(60.0, next - w[i].time)));
+    }
+}
+
+Lines settleLines(Lines all) {
+    std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.time < b.time; });
+    for (size_t i = 0; i < all.size(); i++) {
+        auto& l = all[i];
+        if (l.dur > 0) continue;
+        double span = i + 1 < all.size() ? std::max(0.0, all[i + 1].time - l.time) : 4000;
+        if (l.words.empty() && span > 9000) span = std::min(span, std::max(2500.0, std::min(7000.0, 1500 + toU32(l.text).size() * 260.0)));
+        l.dur = span;
+    }
+    Lines out;
+    for (auto& l : all) {
+        const double end = l.time + l.dur;
+        sanitize(l.words, l.time, end);
+        if (!l.bgWords.empty()) sanitize(l.bgWords, l.bgWords[0].time > 0 ? std::min(l.time, l.bgWords[0].time) : l.time, end + 1500);
+        if (!l.text.empty() || !l.bg.empty()) out.push_back(std::move(l));
+    }
+    return out;
+}
+
+// Sides alternate whenever the voice changes; groups stay on the leading side.
+void align(Lines& lines, const std::vector<std::string>& singers, std::map<std::string, std::string> types) {
+    bool left = true;
+    std::string last;
+    int right = 0, placed = 0;
+    for (size_t i = 0; i < lines.size(); i++) {
+        const auto& s = singers[i];
+        lines[i].end = false;
+        if (s.empty()) continue;
+        std::string type = types.count(s) ? types[s] : s == "v1000" ? "group" : s == "v2000" ? "other" : "person";
+        placed++;
+        if (type == "group") continue;
+        if (last.empty()) left = type != "other"; else if (s != last) left = !left;
+        last = s;
+        if (!left) right++;
+        lines[i].end = !left;
+    }
+    if (placed && double(right) / placed >= 0.85) for (auto& l : lines) l.end = !l.end;
+}
+
+// "I'm patient (so patient)" becomes a lead line with an answering line below.
+void splitBacking(LyricLine& l) {
+    if (!l.bg.empty() || l.text.empty() || l.text.back() != ')') return;
+    int depth = 0;
+    long open = -1;
+    for (long i = long(l.text.size()) - 1; i >= 0; i--) {
+        if (l.text[i] == ')') depth++;
+        else if (l.text[i] == '(' && --depth == 0) { open = i; break; }
+    }
+    if (open <= 0) return;
+    std::string lead = trim(std::string_view(l.text).substr(0, open)), back = trim(std::string_view(l.text).substr(open));
+    bool letters = false;
+    for (unsigned char c : back) letters |= isalnum(c) || c >= 0x80;
+    if (lead.empty() || !letters) return;
+    if (l.words.empty()) { l.text = lead; l.bg = back; return; }
+    size_t at = 0;
+    for (size_t s = 0; s < l.words.size(); s++) {
+        const auto& piece = l.words[s].text;
+        size_t skip = 0;
+        while (skip < piece.size() && isSpace(piece[skip])) skip++;
+        at += skip;
+        if (skip < piece.size() && piece[skip] == '(' && at + 1 >= lead.size()) {
+            if (!s) return;
+            l.bgWords.assign(l.words.begin() + long(s), l.words.end());
+            l.words.resize(s);
+            l.text = join(l.words); l.bg = join(l.bgWords);
+            return;
+        }
+        at += piece.size() - skip;
+    }
+}
+bool credit(const std::string& t) {
+    for (auto p : {"作词", "作曲", "编曲", "制作", "词", "曲"}) {
+        if (t.rfind(p, 0)) continue;
+        size_t i = strlen(p);
+        while (i < t.size() && isSpace(t[i])) i++;
+        if (i < t.size() && (t[i] == ':' || !t.compare(i, 3, "："))) return true;
+    }
+    return false;
+}
+double lrcOffset(const std::string& s) {
+    size_t p = lower(s).find("[offset:");
+    return p == s.npos ? 0 : atof(s.c_str() + p + 8);
+}
+std::vector<std::string> rows(const std::string& s) {
+    std::vector<std::string> r;
+    std::string row;
+    std::istringstream in(s);
+    while (std::getline(in, row)) { if (!row.empty() && row.back() == '\r') row.pop_back(); r.push_back(row); }
+    return r;
+}
+// Reads mm:ss.xx up to `close`; returns the index after it, or npos.
+size_t stamp(const std::string& s, size_t i, char close, double& ms) {
+    size_t c = s.find(':', i), e = s.find(close, i);
+    if (e == s.npos || c == s.npos || c > e || c == i || e - i > 12) return s.npos;
+    for (size_t k = i; k < e; k++) if (!isdigit((unsigned char)s[k]) && s[k] != ':' && s[k] != '.') return s.npos;
+    std::string sec = s.substr(c + 1, e - c - 1);
+    for (char& ch : sec) if (ch == ':') ch = '.';
+    ms = atof(s.c_str() + i) * 60000 + atof(sec.c_str()) * 1000;
+    return e + 1;
+}
+std::string base64(const std::string& s) {
+    std::string o;
+    unsigned v = 0; int bits = 0;
+    for (char c : s) {
+        int d = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+        if (d < 0) continue;
+        v = v << 6 | unsigned(d); bits += 6;
+        if (bits >= 8) { bits -= 8; o += char(v >> bits & 255); }
+    }
+    return o;
+}
+}
+
+namespace lyr {
+bool hasWords(const Lines& l) { for (auto& x : l) for (auto& w : x.words) if (w.dur > 0) return true; return false; }
+bool hasTiming(const Lines& l) { for (auto& x : l) if (x.time > 0 && !trim(x.text).empty()) return true; return false; }
+
+Lines parseTtml(const std::string& doc, double* length) {
+    if (doc.find("<tt") == doc.npos) return {};
+    if (length) {
+        size_t b = doc.find("<body");
+        double d = b == doc.npos ? kNan : clockMs(attr(std::string_view(doc).substr(b, doc.find('>', b) - b), "dur"));
+        if (d > 0) *length = d / 1000;
+    }
+    std::map<std::string, std::string> types;
+    for (size_t p = 0; (p = doc.find("<ttm:agent", p)) != doc.npos; p++) {
+        auto tag = std::string_view(doc).substr(p, doc.find('>', p) - p);
+        types[attr(tag, "xml:id")] = attr(tag, "type");
+    }
+    Lines lines;
+    std::vector<std::string> singers;
+    for (size_t p = 0; (p = doc.find("<p", p)) != doc.npos;) {
+        const char after = p + 2 < doc.size() ? doc[p + 2] : 0;
+        size_t open = doc.find('>', p), close = doc.find("</p>", p);
+        if (open == doc.npos || close == doc.npos) break;
+        if (!isSpace(after) && after != '>') { p += 2; continue; }
+        const std::string tag = doc.substr(p, open - p);
+        std::vector<Syllable> lead, back;
+        std::string plain;
+        struct Span { double begin, end; bool bg; };
+        std::vector<Span> stack;
+        for (size_t i = open + 1; i < close;) {
+            if (doc[i] == '<') {
+                size_t e = doc.find('>', i);
+                auto t = std::string_view(doc).substr(i, e - i);
+                if (t.substr(0, 5) == "<span") { if (t.back() != '/') stack.push_back({clockMs(attr(t, "begin")), clockMs(attr(t, "end")), attr(t, "ttm:role") == "x-bg"}); }
+                else if (t.substr(0, 6) == "</span" && !stack.empty()) stack.pop_back();
+                i = e + 1;
+                continue;
+            }
+            size_t e = std::min(doc.find('<', i), close);
+            const std::string raw = entities(doc.substr(i, e - i));
+            i = e;
+            bool bg = false;
+            for (auto& s : stack) bg |= s.bg;
+            auto& target = bg ? back : lead;
+            if (!stack.empty() && std::isfinite(stack.back().begin)) {
+                const auto& s = stack.back();
+                target.push_back({s.begin, std::max(0.0, (std::isfinite(s.end) ? s.end : s.begin) - s.begin), spaces(raw)});
+            } else if (trim(raw).empty()) { if (!target.empty() && !raw.empty()) target.back().text += " "; }
+            else plain += raw;
+        }
+        LyricLine l;
+        const double b = clockMs(attr(tag, "begin")), e = clockMs(attr(tag, "end"));
+        l.time = std::isfinite(b) ? b : lead.empty() ? 0 : lead[0].time;
+        l.dur = std::isfinite(b) && std::isfinite(e) ? std::max(0.0, e - b) : 0;
+        l.text = lead.empty() ? squash(plain) : join(lead);
+        if (!lead.empty()) l.time = std::min(l.time, lead[0].time);
+        l.bg = join(back);
+        l.words = std::move(lead); l.bgWords = std::move(back);
+        finish(l);
+        lines.push_back(std::move(l));
+        singers.push_back(attr(tag, "ttm:agent"));
+        p = close + 4;
+    }
+    align(lines, singers, types);
+    return settleLines(std::move(lines));
+}
+
+Lines parseKpoe(const std::string& body, double* length) {
+    Json r = Json::parse(body);
+    if (length) { double d = r["metadata"]["duration"].num(); *length = d > 1000 ? d / 1000 : d; }
+    std::map<std::string, std::string> types;
+    for (auto& [k, v] : r["metadata"]["agents"].fields) types[k] = v["type"].str("person");
+    Lines lines;
+    std::vector<std::string> singers;
+    for (auto& row : r["lyrics"].items) {
+        LyricLine l;
+        l.time = row["time"].num(); l.dur = row["duration"].num();
+        for (auto& s : row["syllabus"].items) (s["isBackground"].truth() ? l.bgWords : l.words).push_back({s["time"].num(), s["duration"].num(), s["text"].str()});
+        l.text = l.words.empty() ? trim(row["text"].str()) : join(l.words);
+        if (!l.words.empty()) l.time = std::min(l.time, l.words[0].time);
+        l.bg = join(l.bgWords);
+        finish(l); splitBacking(l);
+        lines.push_back(std::move(l));
+        singers.push_back(row["element"]["singer"].str());
+    }
+    align(lines, singers, types);
+    return settleLines(std::move(lines));
+}
+
+Lines parseLrc(const std::string& src) {
+    const double offset = lrcOffset(src);
+    Lines lines;
+    for (auto& row : rows(src)) {
+        std::vector<double> stamps;
+        size_t i = 0;
+        double ms = 0;
+        while (i < row.size() && row[i] == '[') {
+            size_t n = stamp(row, i + 1, ']', ms);
+            if (n == row.npos) break;
+            stamps.push_back(ms); i = n;
+        }
+        if (stamps.empty()) continue;
+        std::string body = row.substr(i);
+        LyricLine l;
+        for (size_t w = body.find('<'); w != body.npos;) {
+            size_t n = stamp(body, w + 1, '>', ms);
+            if (n == body.npos) { w = body.find('<', w + 1); continue; }
+            size_t e = body.find('<', n);
+            l.words.push_back({ms - offset, 0, body.substr(n, e == body.npos ? e : e - n)});
+            w = e;
+        }
+        for (size_t w = 0; w < l.words.size(); w++) l.words[w].dur = w + 1 < l.words.size() ? std::max(0.0, l.words[w + 1].time - l.words[w].time) : 600;
+        std::erase_if(l.words, [](auto& s) { return s.text.empty(); });
+        l.text = l.words.empty() ? squash(body) : join(l.words);
+        if (credit(l.text)) continue;
+        for (double t : stamps) { LyricLine c = l; c.time = t - offset; finish(c); splitBacking(c); lines.push_back(std::move(c)); }
+    }
+    return settleLines(std::move(lines));
+}
+
+Lines parseQrc(const std::string& src) {
+    std::string text = src;
+    if (size_t p = src.find("LyricContent=\""); p != src.npos) { p += 14; text = entities(src.substr(p, src.find('"', p) - p)); }
+    const double offset = lrcOffset(text);
+    Lines lines;
+    for (auto& row : rows(text)) {
+        double a, d; int used = 0;
+        if (sscanf(row.c_str(), "[%lf,%lf]%n", &a, &d, &used) != 2 || !used) continue;
+        LyricLine l;
+        size_t i = size_t(used);
+        while (i < row.size()) {
+            // The text itself may hold brackets, so look for "(digits,digits)".
+            size_t p = i; double wt = 0, wd = 0; int n = 0;
+            for (;; p++) {
+                p = row.find('(', p);
+                if (p == row.npos) break;
+                n = 0;
+                if (sscanf(row.c_str() + p, "(%lf,%lf)%n", &wt, &wd, &n) == 2 && n) break;
+            }
+            if (p == row.npos) break;
+            if (p > i) l.words.push_back({wt - offset, wd, row.substr(i, p - i)});
+            i = p + size_t(n);
+        }
+        l.text = join(l.words);
+        if (l.text.empty() || credit(l.text)) continue;
+        l.time = a - offset; l.dur = d;
+        finish(l); splitBacking(l);
+        lines.push_back(std::move(l));
+    }
+    return settleLines(std::move(lines));
+}
+
+Lines parseMusixmatch(const std::string& body) {
+    Json r = Json::parse(body);
+    Json rich = r["richsync"] ? r["richsync"] : r["data"]["richsync"] ? r["data"]["richsync"] : r["lyrics"]["richsync"];
+    if (rich.type == Json::String) rich = Json::parse(rich.text);
+    const Json& list = rich.type == Json::Array ? rich : r["lyrics"].type == Json::Array ? r["lyrics"] : r["data"]["lyrics"]["lines"] ? r["data"]["lyrics"]["lines"] : r["lines"];
+    Lines lines;
+    for (auto& row : list.items) {
+        const bool ts = row.has("ts");
+        auto first = [](const Json& j, std::initializer_list<const char*> k) { for (auto n : k) if (j.has(n)) return j[n].num(); return 0.0; };
+        const double start = ts ? row["ts"].num() * 1000 : first(row, {"time", "startTimeMs", "start"});
+        const double end = ts ? first(row, {"te", "ts"}) * 1000 : first(row, {"endTimeMs", "end"});
+        const Json& words = row["syllabus"] ? row["syllabus"] : row["l"] ? row["l"] : row["words"];
+        LyricLine l;
+        for (size_t j = 0; j < words.items.size(); j++) {
+            auto& w = words.items[j];
+            double a, b;
+            if (ts && w.has("o")) { a = start + w["o"].num() * 1000; b = words.at(j + 1).has("o") ? start + words.at(j + 1)["o"].num() * 1000 : end; }
+            else { a = first(w, {"time", "startTimeMs", "start"}); b = first(w, {"endTimeMs", "end"}); }
+            std::string t = w.has("text") ? w["text"].str() : w["c"].str();
+            if (!t.empty()) l.words.push_back({a, w.has("duration") ? w["duration"].num() : std::max(0.0, b - a), t});
+        }
+        l.time = start; l.dur = std::max(0.0, end - start);
+        l.text = l.words.empty() ? trim(row["text"].str(row["x"].str())) : join(l.words);
+        finish(l); splitBacking(l);
+        lines.push_back(std::move(l));
+    }
+    return settleLines(std::move(lines));
+}
+
+static std::string dropBrackets(const std::string& s, bool all) {
+    static const char* tags[] = {"official", "music video", "music audio", "video", "audio", "lyric", "visuali", "mv", "hd", "4k", "feat", "ft.", "ft "};
+    std::string o;
+    for (size_t i = 0; i < s.size();) {
+        if (s[i] == '(' || s[i] == '[') {
+            size_t e = s.find(s[i] == '(' ? ')' : ']', i);
+            if (e != s.npos) {
+                std::string in = lower(s.substr(i + 1, e - i - 1));
+                bool drop = all;
+                for (auto t : tags) drop |= !in.rfind(t, 0);
+                if (drop) { while (!o.empty() && isSpace(o.back())) o.pop_back(); i = e + 1; continue; }
+            }
+        }
+        o += s[i++];
+    }
+    return trim(o);
+}
+static void dropEnd(std::string& s, const std::string& tail) {
+    if (s.size() > tail.size() && lower(s.substr(s.size() - tail.size())) == tail) s = trim(s.substr(0, s.size() - tail.size()));
+}
+std::string searchTitle(std::string s) { s = dropBrackets(s, false); dropEnd(s, " - topic"); return s; }
+std::string searchArtist(std::string s) { dropEnd(s, " - topic"); dropEnd(s, "vevo"); return trim(s); }
+std::string normalise(const std::string& s) {
+    std::string o;
+    for (unsigned char c : lower(dropBrackets(s, true)))
+        if (isalnum(c) || c >= 0x80) o += char(c); else if (!o.empty() && o.back() != ' ') o += ' ';
+    return trim(o);
+}
+
+static bool kana(char32_t c) { return (c >= 0x3041 && c <= 0x30ff) || (c >= 0xff66 && c <= 0xff9f); }
+static bool kanji(char32_t c) { return (c >= 0x3400 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff); }
+
+// Optional helper for Japanese: reads {"lines": [...]} and writes it back romanised.
+static bool romajiHelper(Lines& lines) {
+#ifdef __linux__
+    static const bool found = system("command -v caelestia-romaji >/dev/null 2>&1") == 0;
+    if (!found) return false;
+    Json rowsJ = Json::array();
+    auto words = [](const std::vector<Syllable>& w) {
+        Json a = Json::array();
+        for (auto& s : w) { Json o; o.set("time", s.time * 1000); o.set("duration", s.dur * 1000); o.set("text", s.text); a.push(o); }
+        return a;
+    };
+    for (auto& l : lines) {
+        Json o; o.set("time", l.time * 1000); o.set("duration", l.dur * 1000); o.set("text", l.text); o.set("agent", l.end ? "end" : "start");
+        o.set("syllabus", words(l.words));
+        if (l.bg.empty()) o.set("bg", Json()); else { Json b; b.set("text", l.bg); b.set("syllabus", words(l.bgWords)); o.set("bg", b); }
+        rowsJ.push(o);
+    }
+    Json in; in.set("lines", rowsJ);
+    const fs::path tmp = cacheDir() / "romaji.json";
+    if (!writeFile(tmp, in.dump())) return false;
+    std::string out;
+    if (FILE* p = popen(("nice -n 5 caelestia-romaji < '" + tmp.string() + "' 2>/dev/null").c_str(), "r")) {
+        char b[8192]; size_t n;
+        while ((n = fread(b, 1, sizeof b, p)) > 0) out.append(b, n);
+        pclose(p);
+    }
+    std::error_code ec; fs::remove(tmp, ec);
+    Json r = Json::parse(out);
+    if (r["lines"].items.size() != lines.size()) return false;
+    auto back = [](const Json& a) { std::vector<Syllable> w; for (auto& s : a.items) w.push_back({s["time"].num() / 1000, s["duration"].num() / 1000, s["text"].str()}); return w; };
+    for (size_t i = 0; i < lines.size(); i++) {
+        auto& j = r["lines"].items[i];
+        lines[i].text = j["text"].str(lines[i].text);
+        if (!lines[i].words.empty()) lines[i].words = back(j["syllabus"]);
+        if (!lines[i].bg.empty()) { lines[i].bg = j["bg"]["text"].str(lines[i].bg); if (!lines[i].bgWords.empty()) lines[i].bgWords = back(j["bg"]["syllabus"]); }
+    }
+    return true;
+#else
+    (void)lines; return false;
+#endif
+}
+
+Lines romanised(Lines lines, bool hindi) {
+    bool hasKana = false, hasKanji = false;
+    for (auto& l : lines) for (char32_t c : toU32(l.text + l.bg)) { hasKana |= kana(c); hasKanji |= kanji(c); }
+    if (hasKana || hasKanji) {
+        if (romajiHelper(lines)) return lines;
+        // Kanji readings need a dictionary. The original script is better than a wrong reading.
+        if (hasKana && hasKanji) return lines;
+    }
+    std::string lang = hindi ? "hi" : "und";
+    // Cyrillic letters are read differently from language to language; the whole song tells which one it is.
+    std::u32string all; for (auto& l : lines) all += toU32(l.text + l.bg) + U' ';
+    for (size_t i = 0; i < all.size(); i++) {
+        const char32_t c = all[i], n = i + 1 < all.size() ? all[i + 1] : 0;
+        if (std::u32string_view(U"іїєґІЇЄҐ").find(c) != std::u32string_view::npos) { lang = "uk"; break; }
+        if (std::u32string_view(U"јљњћђџЈЉЊЋЂЏ").find(c) != std::u32string_view::npos) { lang = "sr"; break; }
+        if (c == U'ъ' && std::u32string_view(U"еёюя").find(n) == std::u32string_view::npos) { lang = "bg"; break; }
+    }
+    auto convert = [&](std::string& text, std::vector<Syllable>& words) {
+        bool foreign = false;
+        for (char32_t c : toU32(text)) foreign |= c >= 0x370 && !(c >= 0x1e00 && c < 0x2e80);
+        if (!foreign) return;
+        // Arabic and Hebrew spell out few vowels; the original reads better unless asked for.
+        if (S.abjad < 0.5f) for (char32_t c : toU32(text)) if ((c >= 0x590 && c < 0x900) || (c >= 0xfb1d && c < 0xff00 && !(c >= 0xfe00 && c < 0xfe70))) return;
+        if (words.empty()) { text = utage::romanize(text, lang); return; }
+        std::vector<std::string> seg;
+        for (auto& w : words) seg.push_back(w.text);
+        seg = utage::romanize_segments(seg, lang);
+        for (size_t i = 0; i < words.size(); i++) words[i].text = seg[i];
+        std::erase_if(words, [](auto& s) { return s.text.empty(); });
+        text = join(words);
+    };
+    for (auto& l : lines) { convert(l.text, l.words); convert(l.bg, l.bgWords); }
+    return lines;
+}
+}
+
+// ---- the race ---------------------------------------------------------------
+
+namespace {
+struct Provider { const char *id, *name; float Settings::*on; };
+const Provider kProviders[] = { // best first within the same precision
+    {"lyricsplus", "LyricsPlus", &Settings::lyricsplus}, {"betterlyrics", "BetterLyrics", &Settings::betterlyrics},
+    {"portato", "Portato", &Settings::portato}, {"bini", "BiniLyrics", &Settings::bini}, {"lrcmux", "LrcMux", &Settings::lrcmux},
+    {"unison", "Unison", &Settings::unison}, {"kugou", "KuGou", &Settings::kugou}, {"lrclib", "LRCLIB", &Settings::lrclib},
+    {"musixmatch", "Musixmatch", &Settings::musixmatch}};
+const char* kHosts[] = {"https://lyricsplus.prjktla.my.id", "https://lyricsplus.atomix.one", "https://lyricsplus.binimum.org",
+    "https://lyricsplus.prjktla.workers.dev", "https://lyricsplus-seven.vercel.app", "https://lyrics-plus-backend.vercel.app"};
+int rankOf(const std::string& id) { int i = 0; for (auto& p : kProviders) { if (id == p.id) return i; i++; } return id == "local" ? -200 : i; }
+std::string nameOf(const std::string& id) { for (auto& p : kProviders) if (id == p.id) return p.name; return id == "local" ? "Your file" : id; }
+std::string query(std::initializer_list<std::pair<const char*, std::string>> q) {
+    std::string o;
+    for (auto& [k, v] : q) { if (v.empty() || v == "0") continue; if (!o.empty()) o += '&'; o += k; o += '=' + net::escape(v); }
+    return o;
+}
+void toSeconds(Lines& l) {
+    auto w = [](std::vector<Syllable>& v) { for (auto& s : v) { s.time /= 1000; s.dur /= 1000; } };
+    for (auto& x : l) { x.time /= 1000; x.dur /= 1000; w(x.words); w(x.bgWords); }
+}
+Json wordsJson(const std::vector<Syllable>& w) {
+    Json a = Json::array();
+    for (auto& s : w) { Json t = Json::array(); t.push(s.time); t.push(s.dur); t.push(s.text); a.push(t); }
+    return a;
+}
+std::vector<Syllable> wordsFrom(const Json& a) { std::vector<Syllable> w; for (auto& t : a.items) w.push_back({t.at(0).num(), t.at(1).num(), t.at(2).str()}); return w; }
+}
+
+const LyricSource* LyricStore::current() const { for (auto& s : sources) if (s.id == selected) return &s; return nullptr; }
+
+bool LyricStore::drifted(const LyricSource& s) const {
+    if (s.wrong) return true;
+    if (info.length <= 0) return false;
+    if (s.length > 0) return std::fabs(s.length - info.length) > 15;
+    return s.lastEnd > 0 && s.lastEnd - info.length > 15;
+}
+
+void LyricStore::clear() { sources.clear(); selected.clear(); lines.clear(); pinned = false; shownAt = 0; queried = 0; revision++; }
+
+void LyricStore::track(const TrackInfo& t) {
+    TrackInfo n = t;
+    n.title = lyr::searchTitle(t.title);
+    n.artist = lyr::searchArtist(t.artist);
+    const std::string low = lower(n.title);
+    const std::string k = n.title.empty() || low == "a site is playing media" || low == "unknown title" ? "" : lower(squash(n.artist)) + " - " + lower(squash(n.title)) + " | " + lower(squash(t.album));
+    if (k == key) {
+        info.length = n.length;
+        // Browsers often publish the real length late. Search again if it disproves what is shown.
+        auto* c = current();
+        if (!k.empty() && n.length > 0 && std::fabs(n.length - queried) > 15 && !pinned && (!c || drifted(*c)) && S.online) fetch();
+        return;
+    }
+    key = k; info = n;
+    request++; pending.clear();
+    clear();
+    loading = !k.empty();
+    if (!k.empty()) {
+        // A file named after the song wins over everything else.
+        const fs::path local = configDir() / "lyrics" / (n.artist + " - " + n.title + ".lrc");
+        if (std::error_code ec; n.title.find('/') == n.title.npos && fs::exists(local, ec)) {
+            LyricSource s{.id = "local", .name = nameOf("local"), .rank = -200, .lines = lyr::parseLrc(readFile(local))};
+            toSeconds(s.lines);
+            s.words = lyr::hasWords(s.lines);
+            sources.push_back(std::move(s));
+        }
+        const bool hit = restore();
+        if (!hit && S.online) fetch();
+        else reconsider();
+    }
+    if (changed) changed();
+}
+
+void LyricStore::refetch() {
+    request++; pending.clear();
+    std::error_code ec;
+    fs::remove(cacheDir() / "lyrics" / (hex(hash64(key)) + ".json"), ec);
+    std::erase_if(sources, [](auto& s) { return s.id != "local"; });
+    pinned = false; selected.clear();
+    if (!key.empty()) fetch();
+}
+
+void LyricStore::get(int req, const std::string& id, const std::string& url, int timeout, std::function<Lines(const std::string&, double&)> parse) {
+    net::get(url, timeout, [=, this](std::string body) -> MainFn {
+        double len = 0;
+        Lines l;
+        if (!body.empty()) l = parse(body, len);
+        toSeconds(l);
+        return [=, this, l = std::move(l)]() mutable { settle(req, id, std::move(l), len); };
+    }, {"Accept: application/json"});
+}
+
+void LyricStore::fetch() {
+    const int req = ++request;
+    queried = info.length;
+    startedAt = now();
+    grace = false;
+    loading = lines.empty();
+    pending.clear();
+    for (auto& p : kProviders) if (S.*p.on) pending.insert(p.id);
+    if (pending.empty()) { loading = false; return; }
+    const auto& t = info;
+    const std::string sec = std::to_string(int(std::round(t.length)));
+    auto on = [&](const char* id) { return pending.count(id) > 0; };
+    if (on("bini")) net::get("https://lyrics-api.binimum.org/?" + query({{"track", t.title}, {"artist", t.artist}, {"album", t.album}, {"duration", sec}}), 5000, [=, this](std::string b) -> MainFn {
+        Json hit = Json::parse(b)["results"].at(0);
+        const std::string url = hit["lyricsUrl"].str();
+        double d = hit["duration"].num(hit["durationInMillis"].num() / 1000);
+        if (d > 1000) d /= 1000;
+        return [=, this] {
+            if (url.rfind("https://", 0)) return settle(req, "bini", {}, 0);
+            get(req, "bini", url, 6000, [d](const std::string& s, double& len) { auto l = lyr::parseTtml(s, &len); if (d > 0) len = d; return l; });
+        };
+    });
+    if (on("betterlyrics")) get(req, "betterlyrics", "https://lyrics-api.boidu.dev/getLyrics?" + query({{"s", t.title}, {"a", t.artist}, {"d", sec}, {"al", t.album}}), 6000,
+        [](const std::string& s, double& len) { return lyr::parseTtml(Json::parse(s)["ttml"].str(), &len); });
+    if (on("portato")) get(req, "portato", "https://lyrics-api.boidu.dev/qq/getLyrics?" + query({{"s", t.title}, {"a", t.artist}, {"d", sec}, {"al", t.album}}), 5000, [](const std::string& s, double& len) {
+        Json r = Json::parse(s);
+        const Json& j = r["ttml"] ? r["ttml"] : r["lyrics"] ? r["lyrics"] : r["content"];
+        if (j.type != Json::String) return lyr::parseKpoe(s, &len);
+        if (contains(j.text, "<tt")) return lyr::parseTtml(j.text, &len);
+        auto q = lyr::parseQrc(j.text);
+        return q.empty() ? lyr::parseLrc(j.text) : q;
+    });
+    if (on("lyricsplus")) lyricsPlus(req, 0);
+    if (on("lrcmux")) get(req, "lrcmux", "https://api.lrcmux.dev/compat/kpoe/v2/lyrics/get?" + query({{"title", t.title}, {"artist", t.artist}, {"duration", sec}}), 8000,
+        [](const std::string& s, double& len) { return lyr::parseKpoe(s, &len); });
+    if (on("unison")) get(req, "unison", "https://unison.boidu.dev/lyrics?" + query({{"song", t.title}, {"artist", t.artist}, {"album", t.album}, {"duration", sec}}), 6000, [](const std::string& s, double& len) -> Lines {
+        Json r = Json::parse(s);
+        const Json& d = r["data"];
+        if (!r["success"].truth() || lower(d["syncType"].str()) == "plain") return {};
+        return lower(d["format"].str()) == "ttml" ? lyr::parseTtml(d["lyrics"].str(), &len) : lyr::parseLrc(d["lyrics"].str());
+    });
+    if (on("lrclib")) get(req, "lrclib", "https://lrclib.net/api/get?" + query({{"track_name", t.title}, {"artist_name", t.artist}, {"album_name", t.album}, {"duration", sec}}), 7000, [](const std::string& s, double& len) {
+        Json r = Json::parse(s); len = r["duration"].num(); return lyr::parseLrc(r["syncedLyrics"].str());
+    });
+    if (on("musixmatch")) get(req, "musixmatch", "https://lyrics.paxsenix.org/musixmatch/lyrics?" + query({{"type", "word"}, {"q", t.title + " " + t.artist}, {"t", t.title}, {"a", t.artist}, {"enchanted", "true"}, {"alt", "true"}, {"parse", "true"}, {"v", "2"}, {"d", sec}}), 8000, [t](const std::string& s, double& len) -> Lines {
+        Json r = Json::parse(s);
+        const Json& m = r["cachedMeta"] ? r["cachedMeta"] : r["metadata"] ? r["metadata"] : r["track"] ? r["track"] : r["data"]["track"];
+        len = m["duration"].num();
+        const auto a = lyr::normalise(m["title"].str()), b = lyr::normalise(t.title), c = lyr::normalise(m["artist"].str()), d = lyr::normalise(t.artist);
+        if (!a.empty() && !b.empty() && !contains(a, b) && !contains(b, a)) return {};
+        if (!c.empty() && !d.empty() && !contains(c, d) && !contains(d, c)) return {};
+        if (t.length > 0 && len > 0 && std::fabs(len - t.length) > 15) return {};
+        return lyr::parseMusixmatch(s);
+    });
+    if (on("kugou")) net::get("https://lyrics.kugou.com/search?" + query({{"ver", "1"}, {"man", "yes"}, {"client", "pc"}, {"keyword", t.artist + " - " + t.title}, {"duration", std::to_string(int(t.length * 1000))}}), 8000, [=, this](std::string b) -> MainFn {
+        Json best; double bestD = 1e9;
+        Json reply = Json::parse(b);
+        for (auto& c : reply["candidates"].items) {
+            const double d = t.length > 0 && c["duration"].num() > 0 ? std::fabs(c["duration"].num() - t.length * 1000) : 0;
+            if (d <= 8000 && d < bestD) { best = c; bestD = d; }
+        }
+        const std::string id = best["id"].str(), ak = best["accesskey"].str();
+        const double len = best["duration"].num() / 1000;
+        return [=, this] {
+            if (id.empty()) return settle(req, "kugou", {}, 0);
+            get(req, "kugou", "https://lyrics.kugou.com/download?" + query({{"fmt", "lrc"}, {"charset", "utf8"}, {"client", "pc"}, {"ver", "1"}, {"id", id}, {"accesskey", ak}}), 6000,
+                [len](const std::string& s, double& l) { l = len; return lyr::parseLrc(base64(Json::parse(s)["content"].str())); });
+        };
+    });
+}
+
+void LyricStore::lyricsPlus(int req, size_t host) { // volunteer mirrors; walk them until one answers
+    if (req != request) return;
+    if (host >= std::size(kHosts)) return settle(req, "lyricsplus", {}, 0);
+    net::get(std::string(kHosts[host]) + "/v2/lyrics/get?" + query({{"title", info.title}, {"artist", info.artist}, {"duration", std::to_string(int(std::round(info.length)))}, {"album", info.album}}), 4500, [=, this](std::string b) -> MainFn {
+        double len = 0;
+        Lines l = lyr::parseKpoe(b, &len);
+        toSeconds(l);
+        return [=, this, l = std::move(l)]() mutable { if (l.empty()) lyricsPlus(req, host + 1); else settle(req, "lyricsplus", std::move(l), len); };
+    });
+}
+
+void LyricStore::settle(int req, const std::string& id, Lines l, double length) {
+    if (req != request) return;
+    pending.erase(id);
+    if (lyr::hasTiming(l)) {
+        LyricSource s;
+        s.id = id; s.name = nameOf(id); s.words = lyr::hasWords(l); s.length = length;
+        s.lastEnd = l.back().time + l.back().dur;
+        s.rank = (s.words ? 0 : 100) + rankOf(id);
+        s.lines = std::move(l);
+        std::erase_if(sources, [&](auto& o) { return o.id == id; });
+        sources.push_back(std::move(s));
+        std::stable_sort(sources.begin(), sources.end(), [](auto& a, auto& b) { return a.rank < b.rank; });
+    }
+    inspect();
+    reconsider();
+    if (pending.empty()) { loading = false; if (!sources.empty()) save(); }
+    if (changed) changed();
+}
+
+size_t LyricStore::skipOf(const LyricSource& s) const { return S.skipCredits > 0.5f ? s.skip : 0; }
+void LyricStore::inspect() {
+    lyr::inspect(sources, info.title, info.artist);
+    // A later answer can reveal one more line that nobody sings.
+    if (auto* c = current(); c && skipOf(*c) != shownSkip) show(*c);
+}
+
+// Show the best result once nothing better can still arrive, or after a short
+// wait; swap later only when it is clearly worth interrupting the reader.
+void LyricStore::reconsider() {
+    if (pinned) return;
+    const LyricSource* best = nullptr;
+    for (auto& s : sources) if (!drifted(s) && (!best || s.rank < best->rank)) best = &s;
+    if (!best) { if (pending.empty()) loading = false; return; }
+    auto* cur = current();
+    if (cur && cur->id == best->id) { loading = false; return; }
+    if (!cur) {
+        bool blocked = false;
+        for (auto& p : pending) blocked |= rankOf(p) < best->rank;
+        if (!blocked || grace) show(*best);
+        return;
+    }
+    if (drifted(*cur) || (best->rank < cur->rank && ((best->words && !cur->words) || now() - shownAt < 4.5))) show(*best);
+}
+void lyricTick(LyricStore& s) {
+    if (s.grace || s.pending.empty() || now() - s.startedAt < 1.5) return;
+    s.grace = true;
+    s.reconsider();
+}
+
+void LyricStore::show(const LyricSource& src) {
+    selected = src.id;
+    if (!shownAt) shownAt = now();
+    loading = false;
+    shownSkip = skipOf(src);
+    Lines sung(src.lines.begin() + long(shownSkip), src.lines.end());
+    if (!S.romanise) { lines = std::move(sung); revision++; if (changed) changed(); return; }
+    // Transliteration loads ICU rules, so it stays off the render thread.
+    net::work([=, this, l = std::move(sung), skip = shownSkip, id = src.id, req = request, hindi = S.hindi != 0]() mutable -> MainFn {
+        l = lyr::romanised(std::move(l), hindi);
+        return [=, this, l = std::move(l)]() mutable {
+            if (selected != id || req != request || skip != shownSkip) return;
+            lines = std::move(l); revision++;
+            if (changed) changed();
+        };
+    });
+}
+void LyricStore::select(const std::string& id, bool byUser) {
+    for (auto& s : sources) if (s.id == id) { pinned = byUser; show(s); save(); return; }
+}
+void LyricStore::automatic() { pinned = false; selected.clear(); shownAt = 0; reconsider(); save(); }
+void LyricStore::reload() { if (auto* c = current()) show(*c); }
+
+void LyricStore::save() {
+    if (key.empty()) return;
+    Json j;
+    j.set("version", 1); j.set("key", key); j.set("selected", pinned ? selected : "");
+    Json list = Json::array();
+    for (auto& s : sources) {
+        if (s.id == "local") continue;
+        Json o; o.set("id", s.id); o.set("length", s.length);
+        Json rowsJ = Json::array();
+        for (auto& l : s.lines) {
+            Json r; r.set("t", l.time); r.set("d", l.dur); r.set("x", l.text);
+            if (l.end) r.set("e", true);
+            if (!l.words.empty()) r.set("w", wordsJson(l.words));
+            if (!l.bg.empty()) { r.set("b", l.bg); if (!l.bgWords.empty()) r.set("bw", wordsJson(l.bgWords)); }
+            rowsJ.push(r);
+        }
+        o.set("lines", rowsJ);
+        list.push(o);
+    }
+    j.set("sources", list);
+    net::work([path = cacheDir() / "lyrics" / (hex(hash64(key)) + ".json"), j = std::move(j)]() -> MainFn { writeFile(path, j.dump()); return {}; });
+}
+bool LyricStore::restore() {
+    const fs::path path = cacheDir() / "lyrics" / (hex(hash64(key)) + ".json");
+    Json j = Json::parse(readFile(path));
+    if (j["key"].str() != key) return false;
+    std::error_code ec;
+    fs::last_write_time(path, fs::file_time_type::clock::now(), ec); // keep recent songs in the cache
+    for (auto& o : j["sources"].items) {
+        LyricSource s;
+        s.id = o["id"].str(); s.name = nameOf(s.id); s.length = o["length"].num();
+        for (auto& r : o["lines"].items) {
+            LyricLine l;
+            l.time = r["t"].num(); l.dur = r["d"].num(); l.text = r["x"].str(); l.end = r["e"].truth();
+            l.words = wordsFrom(r["w"]); l.bg = r["b"].str(); l.bgWords = wordsFrom(r["bw"]);
+            s.lines.push_back(std::move(l));
+        }
+        if (s.lines.empty()) continue;
+        s.words = lyr::hasWords(s.lines);
+        s.lastEnd = s.lines.back().time + s.lines.back().dur;
+        s.rank = (s.words ? 0 : 100) + rankOf(s.id);
+        sources.push_back(std::move(s));
+    }
+    if (sources.empty() || (sources.size() == 1 && sources[0].id == "local")) return false;
+    inspect();
+    const std::string want = j["selected"].str();
+    for (auto& s : sources) if (!want.empty() && s.id == want) { pinned = true; show(s); break; }
+    return true;
+}

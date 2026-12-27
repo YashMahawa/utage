@@ -1,0 +1,84 @@
+#pragma once
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+struct Syllable { double time = 0, dur = 0; std::string text; };
+struct LyricLine {
+    double time = 0, dur = 0;          // seconds once loaded
+    std::string text;
+    std::vector<Syllable> words;
+    bool end = false;                  // the answering singer
+    std::string bg;
+    std::vector<Syllable> bgWords;
+};
+using Lines = std::vector<LyricLine>;
+
+struct LyricSource {
+    std::string id, name;
+    bool words = false;
+    double length = 0, lastEnd = 0;
+    int rank = 0;
+    size_t skip = 0;                   // title and credit lines before the singing
+    bool wrong = false;                // another song, judging by the other sources
+    Lines lines;                       // original script, seconds
+};
+struct TrackInfo { std::string title, artist, album, url; double length = 0; };
+
+namespace lyr {
+// Parsers take provider text and return lines in milliseconds.
+Lines parseTtml(const std::string& s, double* length = nullptr);
+Lines parseLrc(const std::string& s);
+Lines parseQrc(const std::string& s);
+Lines parseKpoe(const std::string& json, double* length = nullptr);
+Lines parseMusixmatch(const std::string& json);
+bool hasWords(const Lines& l);
+bool hasTiming(const Lines& l);
+std::string searchTitle(std::string s);
+std::string searchArtist(std::string s);
+std::string normalise(const std::string& s);
+Lines romanised(Lines lines, bool hindi);
+void inspect(std::vector<LyricSource>& sources, const std::string& title, const std::string& artist);
+}
+
+// Races every enabled service and keeps the best answer for the current track.
+class LyricStore {
+public:
+    std::vector<LyricSource> sources;  // best first
+    std::string selected, key;
+    bool pinned = false, loading = false;
+    Lines lines;                       // what is on screen
+    int revision = 0;
+    std::function<void()> changed;
+
+    void track(const TrackInfo& t);
+    void select(const std::string& id, bool byUser);
+    void automatic();
+    void reload();                     // same track, new language settings
+    void refetch();
+    const LyricSource* current() const;
+
+private:
+    TrackInfo info;
+    int request = 0;
+    std::set<std::string> pending;
+    size_t shownSkip = 0;
+    double shownAt = 0, startedAt = 0, queried = 0;
+    bool grace = false;
+    void fetch();
+    void get(int req, const std::string& id, const std::string& url, int timeout, std::function<Lines(const std::string&, double&)> parse);
+    void settle(int req, const std::string& id, Lines lines, double length);
+    void lyricsPlus(int req, size_t host);
+    void reconsider();
+    bool drifted(const LyricSource& s) const;
+    void show(const LyricSource& s);
+    size_t skipOf(const LyricSource& s) const;
+    void inspect();                    // compares the sources with each other
+    void save();
+    bool restore();
+    void clear();
+    friend void lyricTick(LyricStore&);
+};
+void lyricTick(LyricStore& s);         // lets the grace period expire

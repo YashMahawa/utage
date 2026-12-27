@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Utage
+GenericName=Lyrics and music visualiser
+Comment=Full-screen lyrics and controls for whatever is playing
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/utage
+Icon=dev.agichaos.utage
+StartupWMClass=dev.agichaos.utage
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=lyrics;karaoke;music;visualiser;visualizer;
+Actions=Toggle;
+
+[Desktop Action Toggle]
+Name=Open or close the player
+Exec=@CMAKE_INSTALL_FULL_BINDIR@/utage --toggle

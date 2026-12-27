@@ -1,0 +1,76 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "automatic-gradient": "srgb:0.96,0.74,0.53,1.0"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "automatic-gradient": "srgb:0.42,0.19,0.11,1.0"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Label",
+      "layers": [
+        {
+          "name": "label",
+          "image-name-specializations": [
+            {
+              "value": "label.png"
+            },
+            {
+              "appearance": "tinted",
+              "value": "label-light.png"
+            }
+          ],
+          "glass": true
+        }
+      ],
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Record",
+      "layers": [
+        {
+          "name": "disc",
+          "image-name-specializations": [
+            {
+              "value": "disc.png"
+            },
+            {
+              "appearance": "tinted",
+              "value": "disc-light.png"
+            }
+          ],
+          "glass": true
+        }
+      ],
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

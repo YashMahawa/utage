@@ -1,0 +1,41 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: archlinux:latest
+            setup: pacman -Syu --noconfirm --needed base-devel cmake git sdl3 freetype2 harfbuzz fribidi fontconfig icu curl libwebp libpulse wayland wayland-protocols ffmpeg
+          - image: fedora:latest
+            setup: dnf -y install gcc-c++ cmake git SDL3-devel freetype-devel harfbuzz-devel fribidi-devel fontconfig-devel libicu-devel libcurl-devel libwebp-devel pulseaudio-libs-devel systemd-devel wayland-devel wayland-protocols-devel ffmpeg-free-devel
+          - image: ubuntu:26.04
+            setup: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y g++ cmake git pkg-config libsdl3-dev libfreetype-dev libharfbuzz-dev libfribidi-dev libfontconfig-dev libicu-dev libcurl4-openssl-dev libwebp-dev libpulse-dev libsystemd-dev libwayland-dev libwayland-bin wayland-protocols libavformat-dev libavcodec-dev libswscale-dev
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - run: ${{ matrix.setup }}
+      - uses: actions/checkout@v5
+      - run: cmake -B build && cmake --build build -j4
+      - run: cmake --build build --target utage-film romanisation-test -j4 && ctest --test-dir build --output-on-failure
+      - run: DESTDIR="$PWD/out" cmake --install build && find out -type f | sort
+  icon:
+    # Proves Apple's own tools accept the Liquid Glass icon, before there is a Mac app to put it in.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          mkdir -p out
+          xcrun actool packaging/icon/Utage.icon --compile out --app-icon Utage --platform macosx --target-device mac \
+            --minimum-deployment-target 26.0 --output-partial-info-plist out/info.plist --errors --warnings --notices
+          ls -la out; cat out/info.plist
+          test -s out/Assets.car
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-icon, path: out }

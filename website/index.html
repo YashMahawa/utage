@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Utage: lyrics for the whole screen</title>
+<meta name="description" content="Utage turns the song you are playing into a full-screen lyrics view, lit word by word. Free, open source and native, for Linux.">
+<link rel="canonical" href="https://utage.vexlor.dev/">
+<meta property="og:title" content="Utage: lyrics for the whole screen">
+<meta property="og:description" content="The song you are playing, lit word by word. Free, open source and native.">
+<meta property="og:image" content="https://utage.vexlor.dev/assets/og.jpg">
+<meta property="og:url" content="https://utage.vexlor.dev/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#FFB531">
+<link rel="icon" href="assets/favicon.png">
+<link rel="preload" href="assets/GoogleSansFlex.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="name" href="/">Utage</a>
+  <nav aria-label="Main"><a href="#looks">Looks</a><a href="#install">Install</a><a href="https://github.com/YashMahawa/utage">GitHub</a></nav>
+</header>
+<main id="main">
+
+<section class="hero">
+  <div class="record" aria-hidden="true"><img src="assets/disc.webp" width="1400" height="1400" alt=""><img class="label" src="assets/label.webp" width="1400" height="1400" alt=""></div>
+  <div class="say">
+    <h1>Lyrics for the <br>whole screen</h1>
+    <p>Play a song anywhere, press one shortcut, and Utage lights every word as it’s sung.</p>
+    <p class="act"><a class="button" href="#install">Install on Linux</a><a class="plain" href="#film">Watch the film</a></p>
+  </div>
+</section>
+
+<section class="film" id="film">
+  <h2 class="in">See it move</h2>
+  <video class="in" controls playsinline preload="none" width="1920" height="1080" poster="assets/film.jpg" src="assets/utage.mp4"></video>
+</section>
+
+<section class="looks" id="looks" data-look="encore">
+  <div class="stagewrap in">
+    <video id="look" muted loop playsinline autoplay preload="metadata" width="1280" height="720" poster="assets/encore.jpg" src="assets/encore.mp4" aria-label="The Encore look, filmed from the app"></video>
+  </div>
+  <div class="pick in">
+    <h2>Five looks</h2>
+    <div class="names" role="group" aria-label="Choose a look">
+      <button aria-pressed="true" data-l="encore">Encore</button>
+      <button aria-pressed="false" data-l="signature">Signature</button>
+      <button aria-pressed="false" data-l="stage">Stage</button>
+      <button aria-pressed="false" data-l="vinyl">Vinyl</button>
+      <button aria-pressed="false" data-l="night">Night</button>
+    </div>
+    <p id="fact" aria-live="polite">Bold words with a bounce, and colour that drifts out of the cover.</p>
+  </div>
+</section>
+
+<section class="glass">
+  <div class="two">
+    <figure class="in"><video muted loop playsinline preload="none" data-play width="1280" height="720" poster="assets/glass.jpg" src="assets/glass.mp4" aria-label="A mouse opens the lyrics menu over the song"></video>
+      <figcaption><h2>Glass that bends</h2><p>The menus are clear. Lyrics and colour curve at their edges, and the light follows your mouse.</p></figcaption></figure>
+    <figure class="in"><video muted loop playsinline preload="none" data-play width="1280" height="720" poster="assets/timing.jpg" src="assets/timing.mp4" aria-label="A mouse drags the timing ruler until the words match"></video>
+      <figcaption><h2>Drag words into time</h2><p>Slide the ruler until the words land on the voice. Or pick another source from the same menu.</p></figcaption></figure>
+  </div>
+</section>
+
+<section class="does">
+  <h2 class="in">What it does</h2>
+  <dl>
+    <div class="in"><dt>Follows any player</dt><dd>Spotify, a browser tab, a music app: whatever your desktop says is playing. Seek, skip and change the volume from the same screen.</dd></div>
+    <div class="in"><dt>Finds the best lyrics</dt><dd>It asks several sources at once, keeps the closest match in time, and trims the credits from the start.</dd></div>
+    <div class="in"><dt>Reads other scripts</dt><dd>Hindi, Japanese, Korean, Chinese, Thai, Russian and more, spelled in Latin letters. Switch it off to see the original.</dd></div>
+    <div class="in"><dt>Sharp on 4K</dt><dd>Text and glass are drawn at your screen’s own pixels, and covers are fetched large enough to match.</dd></div>
+    <div class="in"><dt>Stays out of the way</dt><dd>It waits in the background with under 20 MB of memory. There is no web engine inside.</dd></div>
+  </dl>
+</section>
+
+<section class="tune">
+  <h2 class="in">Then change anything</h2>
+  <video class="in" muted loop playsinline preload="none" data-play width="1440" height="810" poster="assets/settings.jpg" src="assets/settings.mp4" aria-label="The settings window: choosing looks and dragging the lyric size"></video>
+  <p class="in">Pick a look, move a slider, and the preview moves with you. Seven ways to open and close, five animations for the quiet parts, your own typeface. Keep it as your own preset.</p>
+</section>
+
+<section class="install" id="install">
+  <h2 class="in">Install it</h2>
+  <div class="cols">
+    <div class="in">
+      <p>Linux is ready today. Utage is built on your machine in a minute or two, for your user only.</p>
+      <div class="picker" role="group" aria-label="Your distribution"><button aria-pressed="true" data-d="arch">Arch</button><button aria-pressed="false" data-d="fedora">Fedora</button><button aria-pressed="false" data-d="ubuntu">Ubuntu</button></div>
+    </div>
+    <div class="in">
+      <pre><code id="cmd"></code></pre>
+      <button class="button" id="copy">Copy the commands</button>
+      <p>Then bind a key to <code>utage --toggle</code> in your desktop’s settings.</p>
+    </div>
+  </div>
+</section>
+
+<section class="ask">
+  <h2 class="in">Good to know</h2>
+  <div class="tiles in">
+    <details name="q" open><summary>Is it free?</summary><p>Yes. The code is open under GPL-3.0, with no account, no adverts and no tracking.</p></details>
+    <details name="q"><summary>What does it send?</summary><p>To find lyrics and covers it sends the title, artist, album and length of the song to public lyric and cover services. Nothing goes to us, because there is no server of ours. You can switch the lookups off and use your own lyric files.</p></details>
+    <details name="q"><summary>When will Windows and Mac be ready?</summary><p>They are next. The drawing code is shared, but the parts that talk to each system are not finished, so there is nothing to download yet.</p></details>
+    <details name="q"><summary>Which desktops does it suit?</summary><p>It is made and tested on Hyprland. It should also run on other Wayland desktops and X11, but those have had less testing. Reports are welcome.</p></details>
+    <details name="q"><summary>Is the music in the film from the app?</summary><p>No. Utage plays nothing itself; it follows your player. The film uses “Neon” by Scott Buckley, and the songs on screen are silent.</p></details>
+  </div>
+</section>
+
+<section class="close">
+  <h2 class="in">Put a song on</h2>
+  <div class="in"><p>Utage is Japanese for a feast, the kind with singing.</p><a class="button" href="#install">Install on Linux</a></div>
+</section>
+</main>
+<footer>
+  <p><a href="https://github.com/YashMahawa/utage">Source code</a><a href="https://github.com/YashMahawa/utage/issues">Report a problem</a></p>
+  <p class="small">Film music: “Neon” by <a href="https://www.scottbuckley.com.au">Scott Buckley</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened. Songs, lyrics and covers shown belong to their owners and appear only to show the app; Utage is not connected to them.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

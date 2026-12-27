@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://utage.vexlor.dev/sitemap.xml

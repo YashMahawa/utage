@@ -1,0 +1,38 @@
+// Shared state: which player is active, its clock, its lyrics and its cover.
+#pragma once
+#include "art.hpp"
+#include "lyrics.hpp"
+#include "media.hpp"
+#include "settings.hpp"
+
+constexpr const char* kName = "Utage";
+constexpr const char* kVersion = "0.1.0";
+
+struct App {
+    LyricStore lyrics;
+    ArtStore art;
+    Player player;                 // the active one; empty id when nothing plays
+    int trackRevision = 0;
+    bool settingsDirty = false;
+    double settingsAt = 0;
+
+    void playersChanged();
+    void tick();                   // ends the wait between two songs
+    bool between() const { return gapAt >= 0; }
+    void pick(const std::string& id); // empty = automatic
+    double position() const;       // steady clock, never steps for jitter
+    double length() const { return player.length; }
+    bool idle() const { return player.id.empty() || (player.title.empty() && player.artist.empty()); }
+    void seek(double s);
+    void toggle();
+    void saveTiming();             // timing corrections are remembered per song
+    void touchSettings() { settingsDirty = true; settingsAt = now(); }
+private:
+    std::string trackKey, songKey;
+    void loadTiming();
+    mutable double slew = 0, slewAt = 0;
+    double gapAt = -1, gapPos = 0; // players often go blank for a moment between songs
+    double seekTarget = -1, seekAt = 0;
+};
+extern App app;
+bool openUrl(const std::string& url);

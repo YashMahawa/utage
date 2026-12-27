@@ -1,0 +1,51 @@
+const $ = (s, r = document) => [...r.querySelectorAll(s)], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+document.documentElement.classList.add("js");
+
+// Parts of a section arrive one after another, once.
+const seen = new IntersectionObserver((es) => es.filter((e) => e.isIntersecting).forEach((e, i) => { e.target.style.transitionDelay = i * 80 + "ms"; e.target.classList.add("on"); seen.unobserve(e.target); }), { rootMargin: "0px 0px -8% 0px" });
+$(".in").forEach((e) => seen.observe(e));
+
+// Films run only while they are on screen.
+const roll = new IntersectionObserver((es) => es.forEach(({ target: v, isIntersecting: on }) => { if (on && !still) v.play().catch(() => {}); else v.pause(); }), { threshold: 0.2 });
+$("video[data-play], #look").forEach((v) => roll.observe(v));
+if (still) $("video[data-play], #look").forEach((v) => { v.removeAttribute("autoplay"); v.pause(); v.controls = true; });
+
+const press = (group, on) => group.forEach((b) => b.setAttribute("aria-pressed", String(b === on)));
+
+// The look you choose colours the page, as a cover colours the app.
+const FACTS = {
+  encore: "Bold words with a bounce, and colour that drifts out of the cover.",
+  signature: "Lighter type and a calm hand. The words do the work.",
+  stage: "Only the words, large and centred, for singing along.",
+  vinyl: "The cover becomes a record and turns while the song plays.",
+  night: "Thin letters and deep colour, for a dark room.",
+};
+const looks = document.querySelector(".looks"), film = document.getElementById("look"), names = $(".names button");
+names.forEach((b) => b.addEventListener("click", () => {
+  const l = b.dataset.l;
+  if (looks.dataset.look === l) return;
+  looks.dataset.look = l; press(names, b);
+  document.getElementById("fact").textContent = FACTS[l];
+  film.style.opacity = 0;
+  setTimeout(() => {
+    film.poster = `assets/${l}.jpg`; film.src = `assets/${l}.mp4`; film.setAttribute("aria-label", `The ${b.textContent} look, filmed from the app`);
+    if (!still) film.play().catch(() => {});
+    film.style.opacity = 1;
+  }, still ? 0 : 220);
+}));
+
+const GET = "git clone --depth 1 https://github.com/YashMahawa/utage\ncd utage && ./install.sh";
+const NEED = {
+  arch: "sudo pacman -S --needed base-devel cmake git sdl3 freetype2 harfbuzz fribidi fontconfig icu curl libwebp libpulse wayland wayland-protocols ffmpeg",
+  fedora: "sudo dnf install gcc-c++ cmake git SDL3-devel freetype-devel harfbuzz-devel fribidi-devel fontconfig-devel libicu-devel libcurl-devel libwebp-devel pulseaudio-libs-devel systemd-devel wayland-devel wayland-protocols-devel ffmpeg-free-devel",
+  ubuntu: "sudo apt install g++ cmake git pkg-config libsdl3-dev libfreetype-dev libharfbuzz-dev libfribidi-dev libfontconfig-dev libicu-dev libcurl4-openssl-dev libwebp-dev libpulse-dev libsystemd-dev libwayland-dev libwayland-bin wayland-protocols libavformat-dev libavcodec-dev libswscale-dev",
+};
+const cmd = document.getElementById("cmd"), copy = document.getElementById("copy"), distros = $(".picker button");
+const show = (d) => (cmd.textContent = NEED[d] + "\n\n" + GET);
+show("arch");
+distros.forEach((b) => b.addEventListener("click", () => { press(distros, b); show(b.dataset.d); }));
+copy.addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(cmd.textContent); copy.textContent = "Copied"; }
+  catch { getSelection().selectAllChildren(cmd); copy.textContent = "Selected, now press Ctrl+C"; }
+  setTimeout(() => (copy.textContent = "Copy the commands"), 2200);
+});
