@@ -7,7 +7,7 @@ $(".in").forEach((e) => seen.observe(e));
 
 // Films run only while they are on screen.
 const roll = new IntersectionObserver((es) => es.forEach(({ target: v, isIntersecting: on }) => { if (on && !still) v.play().catch(() => {}); else v.pause(); }), { threshold: 0.2 });
-$("video[data-play], #look").forEach((v) => roll.observe(v));
+$("video[data-play]").forEach((v) => roll.observe(v));
 if (still) $("video[data-play], #look").forEach((v) => { v.removeAttribute("autoplay"); v.pause(); v.controls = true; });
 
 const press = (group, on) => group.forEach((b) => b.setAttribute("aria-pressed", String(b === on)));
@@ -20,19 +20,36 @@ const FACTS = {
   vinyl: "The cover becomes a record and turns while the song plays.",
   night: "Thin letters and deep colour, for a dark room.",
 };
-const looks = document.querySelector(".looks"), film = document.getElementById("look"), names = $(".names button");
-names.forEach((b) => b.addEventListener("click", () => {
+const looks = document.querySelector(".looks"), names = $(".names button"), first = document.getElementById("look");
+// Every look has its own clip, stacked in place, so a click only has to show it. The stills
+// come with the page; the clips follow once the section is near.
+const clips = Object.fromEntries(names.map((b) => {
   const l = b.dataset.l;
-  if (looks.dataset.look === l) return;
-  looks.dataset.look = l; press(names, b);
-  document.getElementById("fact").textContent = FACTS[l];
-  film.style.opacity = 0;
-  setTimeout(() => {
-    film.poster = `assets/${l}.jpg`; film.src = `assets/${l}.mp4`; film.setAttribute("aria-label", `The ${b.textContent} look, filmed from the app`);
-    if (!still) film.play().catch(() => {});
-    film.style.opacity = 1;
-  }, still ? 0 : 220);
+  if (l === "encore") return [l, first];
+  const v = first.cloneNode();
+  v.id = ""; v.autoplay = false; v.preload = "none"; v.poster = `assets/${l}.jpg`; v.src = `assets/${l}.mp4`;
+  v.setAttribute("aria-label", `The ${b.textContent} look, filmed from the app`);
+  v.classList.add("off"); first.after(v);
+  return [l, v];
 }));
+let near = false;
+const playLook = () => { for (const [l, v] of Object.entries(clips)) if (near && !still && l === looks.dataset.look) v.play().catch(() => {}); else v.pause(); };
+const fetchClip = (v) => { if (v.preload !== "auto") { v.preload = "auto"; if (v.paused) v.load(); } };
+new IntersectionObserver(([e]) => {
+  near = e.isIntersecting; playLook();
+  if (near && !navigator.connection?.saveData) Object.values(clips).slice(1).forEach(fetchClip);
+}, { rootMargin: "300px 0px" }).observe(looks);
+names.forEach((b) => {
+  const l = b.dataset.l;
+  b.addEventListener("pointerenter", () => { if (l !== "encore") fetchClip(clips[l]); });
+  b.addEventListener("click", () => {
+    if (looks.dataset.look === l) return;
+    looks.dataset.look = l; press(names, b);
+    document.getElementById("fact").textContent = FACTS[l];
+    for (const [k, v] of Object.entries(clips)) { v.classList.toggle("off", k !== l); v.setAttribute("aria-hidden", String(k !== l)); }
+    playLook();
+  });
+});
 
 const GET = "git clone --depth 1 https://github.com/YashMahawa/utage\ncd utage && ./install.sh";
 const NEED = {

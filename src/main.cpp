@@ -162,7 +162,7 @@ struct Shell {
     }
 
     void frame() {
-        SDL_Window* w = overlay && (showing || !scene->closed()) ? overlay : window;
+        SDL_Window* w = overlay && (showing || !scene->closed() || !window) ? overlay : window; // without a window, one more frame lets the overlay close itself
         const double start = now();
         // Frames start at slightly uneven moments but are shown at even ones. Moving
         // by whole refreshes, gently pulled towards real time, keeps motion even.
@@ -279,17 +279,23 @@ struct Shell {
         }
     }
     // Where the process must stay alive, give back everything graphical instead.
-    void release() {
+    void dropGpu() {
+        if (!context) return;
+        // Drivers need a window behind the context while things are deleted.
+        SDL_Window* w = overlay ? overlay : window, *spare = w ? nullptr : SDL_CreateWindow("", 16, 16, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+        SDL_GL_MakeCurrent(w ? w : spare, context);
         scene.reset(); panel.reset(); text.reset(); gfx.reset();
-        if (context) SDL_GL_DestroyContext(context);
+        SDL_GL_MakeCurrent(nullptr, nullptr);
+        SDL_GL_DestroyContext(context);
+        if (spare) SDL_DestroyWindow(spare);
         context = nullptr; sceneOwnsGpu = false;
+    }
+    void release() {
+        dropGpu();
         app.art.release();
     }
     void stop() {
-        if (!context) return;
-        if (SDL_Window* w = overlay ? overlay : window) SDL_GL_MakeCurrent(w, context);
-        scene.reset(); panel.reset(); text.reset(); gfx.reset();
-        SDL_GL_DestroyContext(context);
+        dropGpu();
         if (overlay) plat::closeOverlay(overlay);
         overlay = nullptr;
     }
