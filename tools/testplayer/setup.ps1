@@ -18,7 +18,7 @@ try {
   if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Utage.lnk")) { throw 'no Start menu entry' }
   $song = Start-Process "build\Release\utage-testplayer.exe" -PassThru -WindowStyle Hidden
   Start-Process $exe '--show' -Wait
-  Until 'animated cover plays' { Start-Process $exe '--status' -Wait -RedirectStandardOutput status.txt; (Get-Content -Raw status.txt | ConvertFrom-Json).moving }
+  Until 'animated cover plays' { Start-Process $exe '--status' -Wait -RedirectStandardOutput status.txt; (Get-Content -Raw status.txt) -match '"moving":true' }
   Start-Process $exe '--hide' -Wait; Stop-Process $song
   if ($env:KEY) {
     [IO.File]::WriteAllText("$env:RUNNER_TEMP\k.pem", ($env:KEY -replace "`r", '').Trim() + "`n")
