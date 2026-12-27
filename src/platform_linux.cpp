@@ -219,6 +219,8 @@ void setStartAtLogin(bool on) {
 }
 bool needsEvents() { return false; }
 void afterVideo() {}
+void waitEvents(double) {}
+void wakeEvents() {}
 void presence(bool) {}
 void dress(SDL_Window*, float, float, float) {}
 bool freshBackground() {

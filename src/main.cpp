@@ -20,7 +20,7 @@ void runOnMain(std::function<void()> fn) {
     std::lock_guard g(queueLock);
     queue.push_back(std::move(fn));
     queueWake.notify_one();
-    if (video) { SDL_Event e{}; e.type = wakeEvent; SDL_PushEvent(&e); }
+    if (video) { SDL_Event e{}; e.type = wakeEvent; SDL_PushEvent(&e); plat::wakeEvents(); }
 }
 static void drain() {
     std::vector<std::function<void()>> todo;
@@ -362,6 +362,7 @@ int main(int argc, char** argv) {
     bool drew = false;
     while (!shell.quit) {
         drain();
+        if (shell.quit) break;
         lyricTick(app.lyrics); app.art.tick(); app.tick(); plat::pumpHotkeys();
         if (app.settingsDirty && now() - app.settingsAt > 0.5) { app.settingsDirty = false; saveSettings(); app.saveTiming(); }
         if (!video) {
@@ -385,7 +386,18 @@ int main(int argc, char** argv) {
             const bool idle = drew && !shell.window && !shell.overlay;
             const double left = idle ? shell.hiddenAt + S.keepReady - now() : 1;
             if (idle && left <= 0 && !app.settingsDirty) { drew = false; if (plat::needsEvents()) shell.release(); else { media::stop(); net::stop(); plat::freshBackground(); shell.quit = true; } }
-            if (SDL_WaitEventTimeout(&e, int(clampf(float(left), 0.05f, 1) * 1000))) shell.handle(e);
+            // Without a window SDL would look for events a thousand times a second.
+            if (!shell.window && !shell.overlay) {
+                const bool busy = app.lyrics.loading || app.art.looking || app.between() || app.settingsDirty;
+                const double nap = busy ? 0.2 : idle ? std::clamp(left, 0.05, 60.0) : 60;
+                std::unique_lock g(queueLock);
+                if (queue.empty()) {
+                    if (plat::needsEvents()) { g.unlock(); plat::waitEvents(nap); }
+                    else queueWake.wait_for(g, std::chrono::duration<double>(nap), [] { return !queue.empty(); });
+                }
+                if (g.owns_lock()) g.unlock();
+                while (SDL_PollEvent(&e)) shell.handle(e);
+            } else if (SDL_WaitEventTimeout(&e, 1000)) shell.handle(e);
         }
     }
     if (app.settingsDirty) { saveSettings(); app.saveTiming(); }

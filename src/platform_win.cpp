@@ -112,6 +112,7 @@ void stopListening() {
 
 // ---- windows ----
 static HWND native(SDL_Window* w) { return static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)); }
+static DWORD mainThread;
 static HWND before;   // who had the keyboard before the player opened
 static HWND settingsWindow;
 static std::function<void()> onHot;
@@ -127,6 +128,7 @@ static bool SDLCALL onMessage(void*, MSG* msg) {
     return true;
 }
 void afterVideo() {
+    mainThread = GetCurrentThreadId();
     SDL_SetWindowsMessageHook(onMessage, nullptr);
     int w = 0, h = 0, n = 0;
     const std::string png = readFile(assetPath("icon.png"));
@@ -144,6 +146,8 @@ void afterVideo() {
     SDL_DestroySurface(icon);
     stbi_image_free(px);
 }
+void waitEvents(double seconds) { MsgWaitForMultipleObjectsEx(0, nullptr, DWORD(seconds * 1000), QS_ALLINPUT, MWMO_INPUTAVAILABLE); }
+void wakeEvents() { if (mainThread) PostThreadMessageW(mainThread, WM_NULL, 0, 0); }
 void presence(bool window) { if (!window) settingsWindow = nullptr; }
 void dress(SDL_Window* w, float r, float g, float b) {
     HWND h = settingsWindow = native(w);

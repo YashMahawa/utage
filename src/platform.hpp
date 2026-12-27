@@ -14,6 +14,8 @@ bool listen(std::function<std::string(const std::string&)> onCommand);         /
 void stopListening();
 // ---- windows ----
 bool needsEvents();                                                            // shortcuts arrive through the window system
+void waitEvents(double seconds);                                                // sleep until the window system or wakeEvents() has something
+void wakeEvents();                                                              // from any thread
 void afterVideo();
 void presence(bool window);                                                    // show in the Dock or taskbar only with a window
 void dress(SDL_Window* w, float r, float g, float b);                          // the settings window's title bar, in its own colour

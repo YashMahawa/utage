@@ -58,6 +58,12 @@ void afterVideo() {
         item.menu = m;
     }
 }
+void waitEvents(double seconds) {
+    @autoreleasepool { [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:seconds] inMode:NSDefaultRunLoopMode dequeue:NO]; }
+}
+void wakeEvents() {
+    @autoreleasepool { [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO]; }
+}
 void presence(bool window) {
     windowOpen = window;
     [NSApp setActivationPolicy:window ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory];
