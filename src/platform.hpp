@@ -9,12 +9,14 @@ struct SDL_Window;
 namespace plat {
 // ---- one running copy, driven by commands ----
 bool send(const std::string& command, std::string& reply);                    // false: nobody is running
+inline std::function<std::string(const std::string&)> command;                   // the same commands, for menus
 bool listen(std::function<std::string(const std::string&)> onCommand);         // the handler runs on the main thread
 void stopListening();
 // ---- windows ----
 bool needsEvents();                                                            // shortcuts arrive through the window system
 void afterVideo();
 void presence(bool window);                                                    // show in the Dock or taskbar only with a window
+void dress(SDL_Window* w, float r, float g, float b);                          // the settings window's title bar, in its own colour
 void beforeVideo();                                                            // hints, before SDL video starts
 SDL_Window* openOverlay(int screenChoice);                                     // full screen, above everything
 void closeOverlay(SDL_Window* w);
@@ -27,6 +29,29 @@ void setOpaque(SDL_Window* w, bool solid);                                      
 enum class Hotkey { Active, Taken, Manual };                                   // Manual: bind the command in the desktop
 Hotkey setHotkey(const std::string& combo, std::function<void()> pressed);
 void pumpHotkeys();
+struct Combo { bool ctrl = false, alt = false, shift = false, super = false; std::string key; };
+inline Combo parseCombo(std::string s) {
+    Combo c;
+    for (size_t p; (p = s.find('+')) != s.npos && p && p + 1 < s.size(); s.erase(0, p + 1)) {
+        const std::string m = s.substr(0, p);
+        (m == "Ctrl" ? c.ctrl : m == "Alt" ? c.alt : m == "Shift" ? c.shift : c.super) = true;
+    }
+    c.key = s;
+    return c;
+}
+// The names printed on this system's keys.
+inline std::string comboLabel(const std::string& s) {
+#if defined(__APPLE__) || defined(_WIN32)
+    const Combo c = parseCombo(s);
+#ifdef __APPLE__
+    return std::string(c.ctrl ? "Control+" : "") + (c.alt ? "Option+" : "") + (c.shift ? "Shift+" : "") + (c.super ? "Cmd+" : "") + c.key;
+#else
+    return std::string(c.super ? "Win+" : "") + (c.ctrl ? "Ctrl+" : "") + (c.alt ? "Alt+" : "") + (c.shift ? "Shift+" : "") + c.key;
+#endif
+#else
+    return s;
+#endif
+}
 // ---- life cycle ----
 bool startAtLogin();
 void setStartAtLogin(bool on);

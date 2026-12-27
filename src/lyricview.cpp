@@ -267,7 +267,7 @@ void LyricView::update(Rect p, double pos, bool on, bool instant) {
     interlude = dots; interludeProgress = prog;
     if (prog >= 0) dotsLatched = prog;
     const int f = dots >= 0 ? dots : std::max(0, index);
-    const bool moved = f != focus, near = std::abs(f - focus) <= 2;
+    const bool moved = f != focus, close = std::abs(f - focus) <= 2;
     focus = f;
 
     if (browsing && Clock::t > browseUntil) endBrowse();
@@ -304,7 +304,7 @@ void LyricView::update(Rect p, double pos, bool on, bool instant) {
     if (browsing) { for (held = 0; held + 1 < int(boxes.size()) && browse.x + boxes[size_t(held)].y + boxes[size_t(held)].height < pane.h * 0.4f; held++) {} heldY = boxes[size_t(held)].y + boxes[size_t(held)].dotsH.at(); }
     // Quick songs travel faster, so a line has always settled before the next one.
     const float gapNext = focus + 1 < int(lines.size()) ? float(lines[size_t(focus + 1)].time - lines[size_t(focus)].time) : 9;
-    const float brisk = near ? clampf(19.f / std::max(0.4f, gapNext), 5.6f, 17) : 7.f;
+    const float brisk = close ? clampf(19.f / std::max(0.4f, gapNext), 5.6f, 17) : 7.f;
     if (moved) pace = brisk;
     for (auto& b : boxes) { b.dotsH.step(pace); b.scale.step(10, 1e-4f); b.lag.step(pace); }
 
@@ -320,7 +320,7 @@ void LyricView::update(Rect p, double pos, bool on, bool instant) {
     for (int i = 0; i < focus; i++) restY += boxes[size_t(i)].dotsH.to - boxes[size_t(i)].dotsH.at();
     const float target = std::round((pane.h * S.anchor / 100 - (restY + (fb.height + fb.dotsH.to - fb.dotsH.at()) / 2)) * gfx.scale) / gfx.scale;
     if (fresh) { column.set(target); fresh = false; appear.go(1, 1500, Ease::Linear); }
-    else if (moved && near && S.scroll == 1 && !browsing && !Clock::reduce) {
+    else if (moved && close && S.scroll == 1 && !browsing && !Clock::reduce) {
         // Cascade: the column is already there and each line follows a beat later.
         const float delta = column.x - target;
         for (int i = 0; i < int(boxes.size()); i++) {

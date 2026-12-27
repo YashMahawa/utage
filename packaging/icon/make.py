@@ -2,7 +2,7 @@
 """Draws the Utage icon. Needs numpy and Pillow: python3 make.py
    Utage.icon   layers for macOS 26 and later; the system adds the glass, light and shadow
    png/         finished pictures for Linux
-   utage.ico    the same for Windows, utage.icns for macOS 15 and earlier"""
+   utage.ico    the same for Windows, Utage.icns for macOS 15 and earlier"""
 import json, shutil, struct
 from pathlib import Path
 import numpy as np
@@ -117,4 +117,4 @@ if __name__ == '__main__':
     (HERE / 'utage.ico').write_bytes(head + b''.join(data[s] for s in ico))
     kinds = {'icp4': 16, 'icp5': 32, 'ic11': 32, 'ic12': 64, 'ic07': 128, 'ic13': 256, 'ic08': 256, 'ic14': 512, 'ic09': 512, 'ic10': 1024}
     body = b''.join(k.encode() + struct.pack('>I', len(data[s]) + 8) + data[s] for k, s in kinds.items())
-    (HERE / 'utage.icns').write_bytes(b'icns' + struct.pack('>I', len(body) + 8) + body)
+    (HERE / 'Utage.icns').write_bytes(b'icns' + struct.pack('>I', len(body) + 8) + body)

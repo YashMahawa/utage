@@ -368,8 +368,8 @@ void Scene::progressBar(Rect r, float alpha) {
         const float cw = (r.w - gap * (n - 1)) / n;
         for (int i = 0; i < n; i++) {
             const float cx = r.x + i * (cw + gap), lit = clampf((x - (cx - r.x)) / cw, 0, 1);
-            const float d = (cx + cw / 2 - mx) / (34 * U), near = std::exp(-d * d) * e;
-            const float hh = th * (0.95f + near * 0.9f);
+            const float d = (cx + cw / 2 - mx) / (34 * U), close = std::exp(-d * d) * e;
+            const float hh = th * (0.95f + close * 0.9f);
             gfx.rect({cx, cy - hh / 2, cw, hh}, std::min(cw, hh) / 2, white(alpha * mixf(0.2f + 0.08f * e, 0.96f, lit)));
         }
     } else {
@@ -738,9 +738,9 @@ void Scene::ruler(const Rect& r, float a) {
         const float x = cx + (i - rulerX.x * 10) * step, d = std::fabs(x - cx) / (r.w / 2), f = clampf(1 - d * d, 0, 1);
         if (f <= 0.01f) continue;
         const bool big = i % 10 == 0, half = i % 5 == 0;
-        const float near = std::exp(-std::pow((x - cx) / (22 * k), 2.f)), h = ((big ? 24 : half ? 18 : 11) + 9 * near) * k, w = 2.6f * k;
+        const float close = std::exp(-std::pow((x - cx) / (22 * k), 2.f)), h = ((big ? 24 : half ? 18 : 11) + 9 * close) * k, w = 2.6f * k;
         gfx.rect({x - w / 2, base - h / 2, w, h}, w / 2, white((big ? 0.80f : half ? 0.52f : 0.30f) * f * a));
-        if (big) { snprintf(v, sizeof v, "%d", i / 10); text.put(v, ui(13 * k, 500, true), x - 20 * k, base + 18 * k, white(0.55f * f * (1 - near) * a), 40 * k, 0.5f); }
+        if (big) { snprintf(v, sizeof v, "%d", i / 10); text.put(v, ui(13 * k, 500, true), x - 20 * k, base + 18 * k, white(0.55f * f * (1 - close) * a), 40 * k, 0.5f); }
     }
     const float w = (4 + 2 * clampf(b.press.x, 0, 1)) * k, h = (44 + 6 * clampf(b.hover.x, 0, 1)) * k;
     gfx.softRect({cx - w / 2, base - h / 2, w, h}, w / 2, 8 * k, white(0.35f * a));

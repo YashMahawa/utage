@@ -2,6 +2,9 @@
 #pragma once
 #include "util.hpp"
 #include <SDL3/SDL_opengl.h>
+#undef small // windows.h and its little surprises
+#undef near
+#undef far
 #include <array>
 
 struct Inst {

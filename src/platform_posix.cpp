@@ -5,6 +5,7 @@
 #include <future>
 #include <memory>
 #include <poll.h>
+#include <signal.h>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -82,6 +83,8 @@ bool send(const std::string& command, std::string& reply) {
     return true;
 }
 bool listen(std::function<std::string(const std::string&)> onCommand) {
+    command = onCommand;
+    signal(SIGPIPE, SIG_IGN);
     std::error_code ec;
     fs::create_directories(socketPath().parent_path(), ec);
     // One copy at a time. A copy that is still closing keeps the lock until it is gone,

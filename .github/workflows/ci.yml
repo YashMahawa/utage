@@ -1,7 +1,8 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, desktop]
+    tags: ['v*']
   pull_request:
 permissions:
   contents: read
@@ -26,16 +27,61 @@ jobs:
       - run: cmake -B build && cmake --build build -j4
       - run: cmake --build build --target utage-film romanisation-test -j4 && ctest --test-dir build --output-on-failure
       - run: DESTDIR="$PWD/out" cmake --install build && find out -type f | sort
-  icon:
-    # Proves Apple's own tools accept the Liquid Glass icon, before there is a Mac app to put it in.
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    name: windows ${{ matrix.arch }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake -B build -A ${{ matrix.arch }} -T ClangCL
+      - run: cmake --build build --config Release --target utage romanisation-test utage-testplayer -- /m /v:m
+      - run: cmake --install build --config Release --prefix out
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.Substring(1) } else { '0.0.0' }
+          Copy-Item LICENSE out
+          New-Item -ItemType Directory dist | Out-Null
+          Compress-Archive out/* "dist/Utage-$v-windows-${{ matrix.arch }}.zip"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$v" "/DArch=${{ matrix.arch }}" "/DSource=$PWD\out" "/O$PWD\dist" packaging\windows\utage.iss
+          Get-ChildItem dist | Select-Object Name, Length
+      - name: Run it
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: .\tools\testplayer\check.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-${{ matrix.arch }}, path: dist, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.arch == 'x64'
+        with: { name: shots-windows, path: shots, if-no-files-found: ignore }
+  macos:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
-      - run: |
-          mkdir -p out
-          xcrun actool packaging/icon/Utage.icon --compile out --app-icon Utage --platform macosx --target-device mac \
-            --minimum-deployment-target 26.0 --output-partial-info-plist out/info.plist --errors --warnings --notices
-          ls -la out; cat out/info.plist
-          test -s out/Assets.car
+      - run: packaging/mac/package.sh "$(case $GITHUB_REF in refs/tags/v*) echo ${GITHUB_REF_NAME#v};; *) echo 0.0.0;; esac)"
+      - run: cmake --build build-arm64 --target utage-testplayer romanisation-test && build-arm64/romanisation-test
+      - name: Run it
+        run: tools/testplayer/check.sh
       - uses: actions/upload-artifact@v4
-        with: { name: mac-icon, path: out }
+        if: always()
+        with: { name: macos, path: dist/*.zip, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots-macos, path: shots, if-no-files-found: ignore }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with: { path: got, pattern: '{windows-*,macos}', merge-multiple: true }
+      - run: |
+          cd got && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --draft --title "Utage ${GITHUB_REF_NAME#v}" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }

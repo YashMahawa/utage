@@ -209,7 +209,7 @@ void Panel::row(const Setting& s, Rect r, float a) {
     }
     std::string value;
     if (s.kind == Setting::FontPick) value = S.font.empty() ? "Google Sans Flex" : S.font;
-    else if (s.kind == Setting::HotkeyPick) value = record ? "Press the keys" : S.hotkey.empty() ? "None" : S.hotkey;
+    else if (s.kind == Setting::HotkeyPick) value = record ? "Press the keys" : S.hotkey.empty() ? "None" : plat::comboLabel(S.hotkey);
     else if (id == "clear_cache") value = Clock::t - cleared < 2.5 ? "Cleared" : "Clear";
     else value = Clock::t - confirmReset < 3 ? "Press again" : "Reset";
     const Style o = st(15, 560);
@@ -254,9 +254,9 @@ void Panel::nav(float w) {
     if (b.hover.x > 0.01f) gfx.softRect(r.grow(-2), 15, 14, white(0.28f * clampf(b.hover.x, 0, 1) * in));
     gfx.rect(r, 15, white(0.96f * in));
     const Style os = st(17, 640), ks = st(14.5f, 560);
-    const bool keys = !S.hotkey.empty() && hotkeyNote.empty() && text.width("Open player", os) + text.width(S.hotkey, ks) + 48 < r.w; // narrow windows drop the shortcut
+    const bool keys = !S.hotkey.empty() && hotkeyNote.empty() && text.width("Open player", os) + text.width(plat::comboLabel(S.hotkey), ks) + 48 < r.w; // narrow windows drop the shortcut
     text.put("Open player", os, r.x + (keys ? 18 : 0), r.cy() - text.height(os) / 2, ink(in), r.w, keys ? 0 : 0.5f);
-    if (keys) text.put(S.hotkey, ks, r.x, r.cy() - text.height(ks) / 2, ink(0.5f * in), r.w - 18, 1);
+    if (keys) text.put(plat::comboLabel(S.hotkey), ks, r.x, r.cy() - text.height(ks) / 2, ink(0.5f * in), r.w - 18, 1);
 }
 
 // Presets are pictures of the real thing, rendered once by the same engine.
@@ -643,6 +643,9 @@ bool Panel::key(int k, bool ctrl, bool alt, bool shift, bool super, const char* 
     if (k == SDLK_UP || k == SDLK_TAB) { go(pages[(size_t(page) + pages.size() - 1) % pages.size()]); return true; }
     if (k == SDLK_RETURN) { if (openPlayer) openPlayer(); return true; }
     if (k == SDLK_SPACE) { app.toggle(); return true; }
+    #ifdef __APPLE__
+    if (k == SDLK_Q && super) return true; // quits, through the menu
+#endif
     if ((k == SDLK_W || k == SDLK_Q) && (ctrl || super)) { if (close) close(); return true; }
     return false;
 }

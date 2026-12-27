@@ -204,6 +204,7 @@ static std::string localPath(const std::string& url) {
     if (auto p = s.find('/'); p != s.npos && p) s = s.substr(p); // file://localhost/...
     for (size_t i = 0; i < s.size(); i++)
         if (s[i] == '%' && i + 2 < s.size()) { o += char(strtol(s.substr(i + 1, 2).c_str(), nullptr, 16)); i += 2; } else o += s[i];
+    if (o.size() > 2 && o[0] == '/' && o[2] == ':') o.erase(0, 1); // file:///C:/...
     return o;
 }
 static std::string youtubeId(const std::string& url) {

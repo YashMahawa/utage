@@ -62,8 +62,13 @@ private:
         case Number: {
             char b[40];
             if (!std::isfinite(number)) { o += "0"; break; }
+#ifdef __APPLE__ // the standard functions need a newer macOS
+            for (int p = 15; p <= 17; p++) { snprintf(b, sizeof b, "%.*g", p, number); if (strtod(b, nullptr) == number) break; }
+            o += b;
+#else
             auto r = std::to_chars(b, b + sizeof b, number);
             o.append(b, r.ptr);
+#endif
             break;
         }
         case String: quote(o, text); break;
@@ -161,9 +166,16 @@ private:
             if (eat("false")) return Json(false);
             if (eat("null")) return Json();
             double v = 0;
+#ifdef __APPLE__
+            const std::string t(s.substr(i, 40)); char* end = nullptr;
+            v = strtod(t.c_str(), &end);
+            if (end == t.c_str()) return fail();
+            i += size_t(end - t.c_str());
+#else
             auto r = std::from_chars(s.data() + i, s.data() + s.size(), v);
             if (r.ec != std::errc() || r.ptr == s.data() + i) return fail();
             i = size_t(r.ptr - s.data());
+#endif
             return Json(v);
         }
     };

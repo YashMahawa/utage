@@ -125,8 +125,11 @@ struct Shell {
         window = SDL_CreateWindow(kName, 1360, 840, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
         if (!window) { SDL_Log("window: %s", SDL_GetError()); return; }
         const float k = dpr(window) / std::max(0.1f, SDL_GetWindowPixelDensity(window)); // Windows and X11 count real pixels
-        if (k > 1.01f) SDL_SetWindowSize(window, int(1360 * k), int(840 * k));
-        SDL_SetWindowMinimumSize(window, int(1040 * k), int(620 * k));
+        int ww = int(1360 * k), wh = int(840 * k);
+        SDL_Rect room; // small screens get a window that fits
+        if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &room) && room.w > 0) { ww = std::min(ww, room.w * 94 / 100); wh = std::min(wh, room.h * 92 / 100); }
+        if (ww != 1360 || wh != 840) { SDL_SetWindowSize(window, ww, wh); SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED); }
+        SDL_SetWindowMinimumSize(window, std::min(ww, int(1040 * k)), std::min(wh, int(620 * k)));
         if (!startGl(window)) { SDL_DestroyWindow(window); window = nullptr; return; }
         SDL_GL_SetSwapInterval(1);
         Clock::t = now();
@@ -138,6 +141,7 @@ struct Shell {
         sceneOwnsGpu = false;
         app.art.setPixels(480);
         plat::presence(true);
+        plat::dress(window, 0.07f, 0.07f, 0.08f);
         if (!overlay) look();
         SDL_ShowWindow(window);
         SDL_RaiseWindow(window);
@@ -244,7 +248,13 @@ struct Shell {
         SDL_Window* w = over ? overlay : window;
         auto scaleOf = [&] { return SDL_GetWindowPixelDensity(w) / dpr(w); };
         switch (e.type) {
-        case SDL_EVENT_QUIT: closeWindow(); hide(); break;
+        case SDL_EVENT_QUIT:
+#ifdef __APPLE__
+            quit = true; // Cmd+Q, or the system is logging out
+#else
+            closeWindow(); hide();
+#endif
+            break;
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED: if (over) hide(); else if (pan) closeWindow(); break;
         case SDL_EVENT_WINDOW_MOUSE_LEAVE: if (over) scene->leave(); else if (pan) panel->move(-1e6f, -1e6f); break;
         case SDL_EVENT_MOUSE_MOTION: { lastInput = now(); const float k = scaleOf(); if (over) scene->move(e.motion.x * k, e.motion.y * k); else if (pan) panel->move(e.motion.x * k, e.motion.y * k); break; }

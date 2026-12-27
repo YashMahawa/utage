@@ -220,6 +220,7 @@ void setStartAtLogin(bool on) {
 bool needsEvents() { return false; }
 void afterVideo() {}
 void presence(bool) {}
+void dress(SDL_Window*, float, float, float) {}
 bool freshBackground() {
     stopListening();
     char self[4096];
