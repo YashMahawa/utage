@@ -49,13 +49,15 @@ private:
     std::shared_ptr<Cover> held;       // a still cover waiting for that answer
     void present();
     void remember(const char* field, const class Json& value);
+    void later(); int motionTries = 0; double motionAt = 0;
+    void forget(const char* field);
     void setVideo(int req, const std::string& path);
     void useFile(int req, const std::string& path, bool keep);
     void fallback(int req);
-    void search(int req);
+    void search(int req, bool lead = false);
     void searchMore(int req);
     void motion(int req, const std::string& known);
-    void motionOnline(int req);
+    void motionOnline(int req, bool lead = false);
     void motionPage(int req, std::vector<std::string> pages, size_t i);
     void motionClip(int req, const std::string& list);
     void decode(int req);

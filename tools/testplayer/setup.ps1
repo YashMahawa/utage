@@ -16,6 +16,10 @@ try {
   Invoke-Expression (Get-Content -Raw website\install.ps1)
   Until 'installed and started' { Running }
   if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\Utage.lnk")) { throw 'no Start menu entry' }
+  $song = Start-Process "build\Release\utage-testplayer.exe" -PassThru -WindowStyle Hidden
+  Start-Process $exe '--show' -Wait
+  Until 'animated cover: decoder found' { (Get-Process Utage).Modules.ModuleName -contains 'utage-video.dll' }
+  Start-Process $exe '--hide' -Wait; Stop-Process $song
   if ($env:KEY) {
     [IO.File]::WriteAllText("$env:RUNNER_TEMP\k.pem", ($env:KEY -replace "`r", '').Trim() + "`n")
     & "$env:ProgramFiles\Git\usr\bin\openssl.exe" pkeyutl -sign -rawin -inkey "$env:RUNNER_TEMP\k.pem" -in "$rel\SHA256SUMS.txt" -out "$rel\SHA256SUMS.txt.sig"

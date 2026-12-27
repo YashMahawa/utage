@@ -10,13 +10,13 @@
 using namespace winrt::Windows::Media;
 using Clock = std::chrono::steady_clock;
 static SystemMediaTransportControls smtc{nullptr};
-static double base = 40; static auto since = Clock::now(); static bool playing = true;
+static double base = 40, length = 200; static auto since = Clock::now(); static bool playing = true;
 static double position() { return base + (playing ? std::chrono::duration<double>(Clock::now() - since).count() : 0); }
 static winrt::Windows::Foundation::TimeSpan span(double s) { return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<double>(s)); }
 static void tell() {
     smtc.PlaybackStatus(playing ? MediaPlaybackStatus::Playing : MediaPlaybackStatus::Paused);
     SystemMediaTransportControlsTimelineProperties t;
-    t.StartTime(span(0)); t.MinSeekTime(span(0)); t.EndTime(span(200)); t.MaxSeekTime(span(200)); t.Position(span(position()));
+    t.StartTime(span(0)); t.MinSeekTime(span(0)); t.EndTime(span(length)); t.MaxSeekTime(span(length)); t.Position(span(position()));
     smtc.UpdateTimelineProperties(t);
 }
 static FILE* out;
@@ -41,6 +41,14 @@ int main(int argc, char** argv) {
     d.MusicProperties().Title(L"Blinding Lights"); d.MusicProperties().Artist(L"The Weeknd"); d.MusicProperties().AlbumTitle(L"After Hours");
     if (argc > 1) try { d.Thumbnail(winrt::Windows::Storage::Streams::RandomAccessStreamReference::CreateFromFile(winrt::Windows::Storage::StorageFile::GetFileFromPathAsync(winrt::to_hstring(argv[1])).get())); } catch (...) { say("no-cover"); }
     d.Update(); tell(); say("ready");
+    if (argc > 3) { static const TIMERPROC step = [](HWND w, UINT, UINT_PTR id, DWORD) { // like a browser: the next title comes before its length
+        KillTimer(w, id);
+        if (id == 1) {
+            auto d = smtc.DisplayUpdater();
+            d.MusicProperties().Title(L"Sahiba"); d.MusicProperties().Artist(L"Jasleen Royal, Stebin Ben, Vijay Deverakonda, Radhikka Madan, Priya Saraiya, & Aditya Sharma"); d.MusicProperties().AlbumTitle(L"");
+            d.Update(); say("next-title"); SetTimer(w, 2, 3000, step);
+        } else { length = 217; base = 9; since = Clock::now(); tell(); say("next-length"); }
+    }; SetTimer(w, 1, 6000, step); }
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0)) { TranslateMessage(&m); DispatchMessageW(&m); }
 }

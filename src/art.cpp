@@ -220,6 +220,19 @@ static std::string youtubeId(const std::string& url) {
 void ArtStore::track(const TrackInfo& t, const std::string& art) {
     const std::string k = t.title.empty() ? "" : t.artist + "\n" + t.title + "\n" + t.album;
     if (k == key) {
+        // Browsers also correct the length late, and until then it is the last song's: what was
+        // looked up with it may have been turned down for no reason.
+        if (t.length > 0 && std::fabs(t.length - info.length) > 2) {
+            info.length = t.length; playerArt = art;
+            if (!k.empty() && S.artOnline && !t.artist.empty() && (!sure || video.empty())) {
+                const int req = ++request;
+                asking = false; since = now();
+                if (cover && !cover->card) file = cover->path;
+                if (video.empty()) { forget("motionless"); motion(req, ""); }
+                if (!sure) { search(req); if (!cover) { looking = true; fallback(req); } } else searching = false;
+                return;
+            }
+        }
         // Browsers publish the cover a moment after the title.
         if (art != playerArt) { playerArt = art; if (!cover && !sure && !k.empty()) { if (!searching) looking = true; fallback(request); } }
         return;
@@ -232,7 +245,7 @@ void ArtStore::track(const TrackInfo& t, const std::string& art) {
     file.clear();
     if (!same) { video.clear(); cover.reset(); }
     looking = !k.empty() && !cover;
-    searching = asking = sure = false; held.reset(); older.clear(); tries = 0;
+    searching = asking = sure = false; held.reset(); older.clear(); tries = motionTries = 0; motionAt = 0;
     since = now();
     revision++;
     if (changed) changed();
@@ -262,6 +275,10 @@ void ArtStore::remember(const char* field, const Json& value) {
     j.set(field, value);
     writeFile(at, j.dump());
 }
+void ArtStore::forget(const char* field) {
+    const fs::path at = cacheDir() / "tracks" / (hex(hash64(key)) + ".json");
+    if (Json j = Json::parse(readFile(at)); j["key"].str() == key && j.has(field)) { j.set(field, 0.0); writeFile(at, j.dump()); }
+}
 void ArtStore::present() {
     if (!held) return;
     cover = std::move(held); held.reset(); looking = false; revision++;
@@ -275,14 +292,11 @@ void ArtStore::useFile(int req, const std::string& path, bool keep) {
     if (keep) { remember("file", path); remember("size", double(tier())); remember("matched", true); }
     decode(req);
 }
-// A picture too small to enlarge stays small and crisp, set on a card of its own colour.
-static std::shared_ptr<Image> mount(const Image& in, int side) {
+// A picture too small to enlarge stays small and crisp, set on a card of its own colours, softly blurred.
+static std::shared_ptr<Image> mount(const Image& in, const Thumb& soft, int side) {
     auto out = std::make_shared<Image>();
     out->w = out->h = side; out->px.resize(size_t(side) * side * 4);
-    double sum[3] = {};
-    for (size_t i = 0; i < in.px.size(); i += 4) for (int k = 0; k < 3; k++) sum[k] += in.px[i + size_t(k)];
-    float card[3]; for (int k = 0; k < 3; k++) card[k] = float(sum[k] / (double(in.w) * in.h)) * 0.55f + 14;
-    const int d = std::min(side * 6 / 10, int(in.w * 1.35f)), at = (side - d) / 2;
+    const int d = std::min(side * 7 / 10, std::max(side * 2 / 5, int(in.w * 1.35f))), at = (side - d) / 2;
     const float r = d * 0.07f;
     for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) {
         uint8_t* o = &out->px[(size_t(y) * side + x) * 4];
@@ -290,10 +304,14 @@ static std::shared_ptr<Image> mount(const Image& in, int side) {
         const float cover = clampf(0.5f - (std::hypot(std::max(ex, 0.f), std::max(ey, 0.f)) + std::min(std::max(ex, ey), 0.f) - r), 0, 1);
         const float sx = clampf(u * in.w / d - 0.5f, 0, in.w - 1.001f), sy = clampf(v * in.h / d - 0.5f, 0, in.h - 1.001f);
         const int ix = int(sx), iy = int(sy); const float fx = sx - ix, fy = sy - iy;
+        const float tx = clampf((x + 0.5f) * kThumb / side - 0.5f, 0, kThumb - 1.001f), ty = clampf((y + 0.5f) * kThumb / side - 0.5f, 0, kThumb - 1.001f);
+        const int jx = int(tx), jy = int(ty); const float gx = tx - jx, gy = ty - jy;
         for (int k = 0; k < 3; k++) {
+            auto q = [&](int a, int b) { return float(soft[size_t(((jy + b) * kThumb + jx + a) * 4 + k)]); };
+            const float card = mixf(mixf(q(0, 0), q(1, 0), gx), mixf(q(0, 1), q(1, 1), gx), gy) * 0.7f + 8;
             auto p = [&](int a, int b) { return float(in.px[(size_t(iy + b) * in.w + ix + a) * 4 + k]); };
             const float c = mixf(mixf(p(0, 0), p(1, 0), fx), mixf(p(0, 1), p(1, 1), fx), fy);
-            o[k] = uint8_t(clampf(mixf(card[k], c, cover), 0, 255));
+            o[k] = uint8_t(clampf(mixf(card, c, cover), 0, 255));
         }
         o[3] = 255;
     }
@@ -309,7 +327,7 @@ void ArtStore::decode(int req) {
             c->thumb = blurThumb(c->image->px.data(), c->image->w, c->image->h, c->image->w * 4);
             c->accent = accentOf(c->thumb);
             c->card = small;
-            if (small) c->image = mount(*c->image, std::max(px, 256));
+            if (small) c->image = mount(*c->image, c->thumb, std::max(px, 256));
             writeFile(cacheDir() / "last.rgba", std::string_view((const char*)c->thumb.data(), c->thumb.size()));
         }
         return [=, this] {
@@ -348,7 +366,10 @@ int ArtStore::tier() {
     return need > 2000 ? 3000 : need > 1400 ? 2000 : 1400;
 }
 void ArtStore::release() { if (cover && cover->image) { auto c = std::make_shared<Cover>(*cover); c->image.reset(); cover = c; } }
+// The network failed, which says nothing about the album.
+void ArtStore::later() { if (motionTries < 3) motionAt = now() + 12 * ++motionTries; }
 void ArtStore::tick() {
+    if (motionAt > 0 && now() > motionAt) { motionAt = 0; if (video.empty() && S.motionCover) motionOnline(request); }
     // One picture pixel per screen pixel, once the size has stopped changing.
     if (askedPixels != pixels && now() - askedAt > 0.2) { pixels = askedPixels; if (!file.empty()) decode(request); }
     if (held && now() - since > kMotionWait) present();
@@ -375,12 +396,19 @@ void ArtStore::fallback(int req) {
     });
 }
 
-void ArtStore::search(int req) {
+// "A, B, C & D" often finds nothing where "A" alone does. Results are still compared with every name.
+static std::string leadArtist(const std::string& artist) {
+    std::string s = lyr::searchArtist(artist);
+    for (const char* cut : {", ", " & ", " feat", " ft.", " x ", ";"}) if (const size_t p = s.find(cut); p != s.npos && p) s.resize(p);
+    return trim(s);
+}
+static std::string query(const TrackInfo& t, bool lead) { return net::escape((lead ? leadArtist(t.artist) : lyr::searchArtist(t.artist)) + " " + lyr::searchTitle(t.title)); }
+void ArtStore::search(int req, bool lead) {
     searching = true;
     const std::string want = lyr::normalise(lyr::searchTitle(info.title)), artist = lyr::normalise(lyr::searchArtist(info.artist)), album = lyr::normalise(info.album), title = info.title;
     const double length = info.length;
     const std::string size = std::to_string(tier());
-    net::get("https://itunes.apple.com/search?entity=song&limit=25&term=" + net::escape(lyr::searchArtist(info.artist) + " " + lyr::searchTitle(info.title)), 6000, [=, this](std::string body) -> MainFn {
+    net::get("https://itunes.apple.com/search?entity=song&limit=25&term=" + query(info, lead), 6000, [=, this](std::string body) -> MainFn {
         std::vector<Find> found;
         Json reply = Json::parse(body);
         for (auto& r : reply["results"].items) {
@@ -399,7 +427,11 @@ void ArtStore::search(int req) {
         }
         std::stable_sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.score > b.score; });
         if (found.size() > 6) found.resize(6);
-        return [=, this] { if (req == request) choose(req, found); };
+        return [=, this] {
+            if (req != request) return;
+            if (found.empty() && !lead && leadArtist(info.artist) != lyr::searchArtist(info.artist)) return search(req, true);
+            choose(req, found);
+        };
     });
 }
 // The player's own picture is small, but it shows which edition is playing. The catalogue
@@ -457,7 +489,7 @@ void ArtStore::searchMore(int req) {
     if (req != request) return;
     auto none = [=, this] { if (req != request) return; searching = false; if (!cover) { looking = true; if (!older.empty()) { sure = true; useFile(req, older, false); } else fallback(req); } };
     const std::string want = lyr::normalise(lyr::searchTitle(info.title)), artist = lyr::normalise(lyr::searchArtist(info.artist)), album = lyr::normalise(info.album);
-    net::get("https://api.deezer.com/search?limit=20&q=" + net::escape(lyr::searchArtist(info.artist) + " " + lyr::searchTitle(info.title)), 6000, [=, this](std::string body) -> MainFn {
+    net::get("https://api.deezer.com/search?limit=20&q=" + query(info, true), 6000, [=, this](std::string body) -> MainFn { // filed under the lead artist
         std::string url;
         int best = 0;
         Json reply = Json::parse(body);
@@ -509,16 +541,16 @@ void ArtStore::motion(int req, const std::string& known) {
     motionOnline(req);
 #endif
 }
-void ArtStore::motionOnline(int req) {
+void ArtStore::motionOnline(int req, bool lead) {
     if (req != request) return;
     if (!S.artOnline) return setVideo(req, "");
     // "None" is remembered for three days; new releases often get theirs later.
     const Json saved = Json::parse(readFile(cacheDir() / "tracks" / (hex(hash64(key)) + ".json")));
-    if (saved["key"].str() == key && double(time(nullptr)) - saved["still"].num() < 3 * 86400) return setVideo(req, "");
+    if (saved["key"].str() == key && double(time(nullptr)) - saved["motionless"].num() < 3 * 86400) return setVideo(req, "");
     auto edition = [](std::string s) { s = lower(trim(s)); for (const char* e : {" - single", " - ep"}) if (s.size() > strlen(e) && s.ends_with(e)) s.resize(s.size() - strlen(e)); return lyr::normalise(s); };
     const std::string want = lyr::normalise(lyr::searchTitle(info.title)), artist = lyr::normalise(lyr::searchArtist(info.artist)), album = edition(info.album);
     const double length = info.length;
-    net::get("https://itunes.apple.com/search?entity=song&limit=25&term=" + net::escape(lyr::searchArtist(info.artist) + " " + lyr::searchTitle(info.title)), 6000, [=, this](std::string body) -> MainFn {
+    net::get("https://itunes.apple.com/search?entity=song&limit=25&term=" + query(info, lead), 6000, [=, this](std::string body) -> MainFn {
         struct Page { std::string url, album; int score; };
         std::vector<Page> found;
         Json reply = Json::parse(body);
@@ -539,11 +571,12 @@ void ArtStore::motionOnline(int req) {
         // The player's album decides. Without one, only the first match is trusted.
         for (auto& f : found) if (pages.size() < 3 && (pages.empty() || f.score >= 20)) pages.push_back(f.url);
         if (!album.empty() && !found.empty() && found[0].score < 20) pages.clear();
-        const bool answered = !body.empty();
+        const bool answered = !body.empty(), none = found.empty();
         return [=, this] {
             if (req != request) return;
             if (!pages.empty()) return motionPage(req, pages, 0);
-            if (answered) remember("still", double(time(nullptr)));
+            if (none && !lead && leadArtist(info.artist) != lyr::searchArtist(info.artist)) return motionOnline(req, true);
+            if (answered) remember("motionless", double(time(nullptr))); else later();
             setVideo(req, "");
         };
     });
@@ -562,7 +595,7 @@ void ArtStore::motionPage(int req, std::vector<std::string> pages, size_t i) {
             if (req != request) return;
             if (!list.empty()) return motionClip(req, list);
             if (i + 1 < pages.size()) return motionPage(req, pages, i + 1);
-            if (answered) remember("still", double(time(nullptr)));
+            if (answered) remember("motionless", double(time(nullptr))); else later();
             setVideo(req, "");
         };
     }, {"User-Agent: Mozilla/5.0 (compatible; Utage)"});
@@ -616,7 +649,7 @@ void ArtStore::motionClip(int req, const std::string& list) {
                     if (req != request) return;
                     net::get(besides(url, file), 40000, [=, this](std::string clip) -> MainFn {
                         const bool ok = clip.size() > 1000 && writeFile(to, clip);
-                        return [=, this] { if (ok) use(); else setVideo(req, ""); };
+                        return [=, this] { if (ok) return use(); if (req == request) later(); setVideo(req, ""); };
                     });
                 };
             });

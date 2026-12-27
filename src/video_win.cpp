@@ -8,8 +8,13 @@
 #include <wrl/client.h>
 #include "video_loop.hpp"
 using Microsoft::WRL::ComPtr;
-ThreadScope::ThreadScope() { CoInitializeEx(nullptr, COINIT_MULTITHREADED); MFStartup(MF_VERSION, MFSTARTUP_LITE); }
-ThreadScope::~ThreadScope() { MFShutdown(); CoUninitialize(); }
+// A clip is opened on one thread and played on another. Both systems stay up once started:
+// shut down in between, even for a moment, they would take the open clip with them.
+ThreadScope::ThreadScope() {
+    static const bool up = [] { CO_MTA_USAGE_COOKIE keep; CoIncrementMTAUsage(&keep); return SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE)); }();
+    (void)up;
+}
+ThreadScope::~ThreadScope() {}
 namespace {
 constexpr DWORD kVideo = DWORD(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
 struct Win : Source {

@@ -10,7 +10,7 @@ static const UtageVideoApi* api() {
 #else
         const char* n = "libutage-video.so";
 #endif
-        for (auto p : {assetPath("").parent_path() / n, assetPath("").parent_path() / "../../lib/utage" / n, assetPath("").parent_path() / "../Frameworks" / n, fs::path(UTAGE_BUILD_DIR) / n}) {
+        for (auto p : {assetPath("").parent_path() / n, assetPath("").parent_path() / ".." / n, assetPath("").parent_path() / "../../lib/utage" / n, assetPath("").parent_path() / "../Frameworks" / n, fs::path(UTAGE_BUILD_DIR) / n}) {
             std::error_code ec;
             if (!fs::exists(p, ec)) continue;
             if (SDL_SharedObject* so = SDL_LoadObject(p.string().c_str())) if (auto f = SDL_LoadFunction(so, "utage_video_api")) return reinterpret_cast<const UtageVideoApi* (*)()>(f)();

@@ -385,7 +385,7 @@ int main(int argc, char** argv) {
             Json j = Json::object();
             j.set("version", std::string(kVersion)); if (updates::possible()) { j.set("update", updates::label()); j.set("update_note", updates::help()); } j.set("showing", shell.showing); j.set("settings", shell.window != nullptr);
             j.set("player", app.player.name); j.set("title", app.player.title); j.set("position", app.position()); j.set("playing", app.player.playing);
-            j.set("lyrics", double(app.lyrics.lines.size())); j.set("source", app.lyrics.selected); j.set("cover", app.art.cover != nullptr); j.set("video", !app.art.video.empty()); j.set("cover_changes", double(shell.scene ? shell.scene->swaps : 0));
+            j.set("lyrics", double(app.lyrics.lines.size())); j.set("source", app.lyrics.selected); j.set("cover", app.art.cover != nullptr); j.set("video", !app.art.video.empty()); j.set("moving", shell.scene && shell.scene->moving()); j.set("cover_changes", double(shell.scene ? shell.scene->swaps : 0));
             j.set("fps", shell.fps); j.set("frame_ms", shell.cpu * 1000); j.set("gpu_ms", double(shell.gfx ? shell.gfx->gpuMs : 0)); j.set("worst_ms", shell.worst * 1000); shell.worst = 0;
             j.set("draw_calls", double(shell.gfx ? shell.gfx->calls : 0)); j.set("quads", double(shell.gfx ? shell.gfx->instances : 0));
             j.set("memory_mb", double(plat::residentMemory()) / 1048576);

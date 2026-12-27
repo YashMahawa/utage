@@ -84,6 +84,7 @@ private:
     double volumeWant = 0, volumeAt = -10; Spring volumeLift; float refreshTurn = 1;
     void nudgeVolume(double by);
 public:
+    bool moving() const { return clipLive; }
     bool opaque() const { return active && enter.at() >= 0.999f && (S.backdrop < 1.5f || gfx.hasDesktop); }
     static void setDesktop(std::vector<uint8_t> rgba, int w, int h); // kept in memory only, for the see-through style
     static bool hasDesktop();
