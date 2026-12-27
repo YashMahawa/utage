@@ -10,7 +10,7 @@ $web = Start-Process python "-m http.server 8917 --bind 127.0.0.1 -d `"$rel`"" -
 $env:UTAGE_FROM = $env:UTAGE_UPDATE_FROM = 'http://127.0.0.1:8917'
 $exe = "$env:LOCALAPPDATA\Programs\Utage\Utage.exe"
 function Running { @(Get-CimInstance Win32_Process -Filter "Name='Utage.exe'" | Where-Object ExecutablePath -eq $exe) }
-function Until($what, $test) { for ($i = 0; $i -lt 40; $i++) { if (& $test) { Write-Host "ok: $what (${i}s)"; return }; Start-Sleep 1 }; Get-Process | Where-Object Name -like '*tage*' | Out-String | Write-Host; throw "not within 40 s: $what" }
+function Until($what, $test) { for ($i = 0; $i -lt 40; $i++) { if (& $test) { Write-Host "ok: $what (${i}s)"; return }; Start-Sleep 1 }; Get-Process | Where-Object Name -like '*tage*' | Out-String | Write-Host; Start-Process $exe '--status' -Wait -RedirectStandardOutput status.txt; Get-Content status.txt | Write-Host; Get-ChildItem "$env:LOCALAPPDATA\Utage\Cache\art" -ErrorAction SilentlyContinue | Out-String | Write-Host; Test-Path "$env:SystemRoot\System32\mfreadwrite.dll" | Write-Host; throw "not within 40 s: $what" }
 try {
   Start-Sleep 2
   Invoke-Expression (Get-Content -Raw website\install.ps1)
