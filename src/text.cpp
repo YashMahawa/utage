@@ -242,21 +242,16 @@ const Text::Slot& Text::slot(const Glyph& g, float px, int sub, int level) {
             const float left = float(f->glyph->bitmap_left), top = float(f->glyph->bitmap_top);
             int ow = w, oh = h, div = 1, pad = 0;
             if (level != Sharp) {
-                static const float sig[] = {0, 0.034f, 0.068f, 0.102f, 0.14f, 0.21f, 0.078f};
+                static const float sig[] = {0, 0.034f, 0.068f, 0.102f, 0.14f, 0.042f, 0.052f}; // in the order of Level
                 const float sigma = std::max(0.8f, sig[level] * px);
                 div = 1;
                 while (div < 16 && sigma / (div * 2) >= 1.6f) div *= 2;
                 if (level == Height) div = std::max(1, std::min(div, 4));
                 pad = (int(std::ceil(sigma * 2.7f)) + div - 1) / div * div;
-                // Glow is a bright rim hugging the letter inside a faint, still narrow halo. Neighbours add up,
-                // so a wide halo would turn into fog between and inside letters.
-                constexpr float kRim = 1.0f, kHalo = 0.65f, kTight = 0.36f;
-                auto wide = blurred(a, w, h, sigma, div, pad, ow, oh, level == Glow ? kHalo : 1.f);
-                if (level == Glow) {
-                    int rw, rh;
-                    const auto rim = blurred(a, w, h, std::max(0.7f, sigma * kTight), div, pad, rw, rh, kRim);
-                    for (size_t i = 0; i < wide.size() && i < rim.size(); i++) wide[i] = uint8_t(std::min(255, wide[i] + rim[i]));
-                }
+                // Glow is a thin bright rim that ends quickly. The gain keeps it full beside the letter
+                // before it falls, so it reads as light and not as fog.
+                constexpr float kGain = 1.8f;
+                auto wide = blurred(a, w, h, sigma, div, pad, ow, oh, level == Glow ? kGain : 1.f);
                 a.swap(wide);
             }
             int x, y;
