@@ -193,6 +193,27 @@ void closeOverlay(SDL_Window* w) {
     SDL_DestroyWindow(w);
 }
 void focusOverlay(SDL_Window* w) { SDL_RaiseWindow(w); SetForegroundWindow(native(w)); SetFocus(native(w)); }
+// Some PCs, mostly ARM laptops, virtual machines and remote sessions, have no OpenGL driver. Edge comes with
+// every Windows 10 and 11 and carries ANGLE, which turns OpenGL ES into DirectX. Once loaded, SDL finds it by name.
+void otherGl() {
+    if (GetModuleHandleW(L"libEGL.dll")) return;
+    for (const wchar_t* root : {L"%ProgramFiles(x86)%", L"%ProgramFiles%"}) for (const wchar_t* app : {L"\\Microsoft\\EdgeWebView\\Application\\", L"\\Microsoft\\Edge\\Application\\", L"\\Microsoft\\EdgeCore\\"}) {
+        wchar_t base[MAX_PATH];
+        if (!ExpandEnvironmentStringsW(root, base, MAX_PATH)) continue;
+        const std::wstring dir = std::wstring(base) + app;
+        WIN32_FIND_DATAW f;
+        HANDLE h = FindFirstFileW((dir + L"*").c_str(), &f);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        bool got = false;
+        do {
+            if (!(f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !iswdigit(f.cFileName[0])) continue;
+            const std::wstring v = dir + f.cFileName;
+            got = LoadLibraryExW((v + L"\\libGLESv2.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH) && LoadLibraryExW((v + L"\\libEGL.dll").c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+        } while (!got && FindNextFileW(h, &f));
+        FindClose(h);
+        if (got) return;
+    }
+}
 void beforeFrame(SDL_Window*) {}
 // Windows shows a new window before anything is drawn in it, which flashes black or white.
 static HWND veiled; static int drawn;

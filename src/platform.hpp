@@ -27,6 +27,7 @@ void focusOverlay(SDL_Window* w);
 // Small pictures of what the screens show, taken before the player covers them. Empty where the system does not allow it.
 struct Snapshot { uint32_t display = 0; int w = 0, h = 0; std::vector<uint8_t> px; };
 std::vector<Snapshot> snapshots();
+void otherGl();                                                                  // before trying OpenGL ES: make a driver findable
 void beforeFrame(SDL_Window* w);                                                 // with its context current
 void veil(SDL_Window* w);                                                        // unseen until its first picture is ready
 void afterFrame(SDL_Window* w);

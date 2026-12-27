@@ -141,6 +141,7 @@ void afterFrame(SDL_Window* w) {
     if (veiled < 0 || native(w).windowNumber != veiled || ++drawn < 2) return;
     native(w).alphaValue = 1; veiled = -1;
 }
+void otherGl() {}
 void setOpaque(SDL_Window*, bool) {}
 std::vector<Snapshot> snapshots() { return {}; } // would need the screen recording permission
 

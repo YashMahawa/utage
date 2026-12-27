@@ -80,15 +80,34 @@ struct Shell {
         SDL_free(ds);
         if (best > 0) app.art.setLargest(int(best));
     }
+    bool es = false, again = false;
     bool startGl(SDL_Window* w) {
         if (context) return SDL_GL_MakeCurrent(w, context);
         context = SDL_GL_CreateContext(w);
+        // Without a driver Windows answers with its own OpenGL 1.1.
+        if (context && !es) {
+            using GetString = const unsigned char* (SDLCALL*)(unsigned);
+            const auto get = reinterpret_cast<GetString>(SDL_GL_GetProcAddress("glGetString"));
+            const char* v = get ? reinterpret_cast<const char*>(get(0x1F02 /* GL_VERSION */)) : nullptr;
+            if (!v || atof(v) < 3.3) { SDL_GL_DestroyContext(context); context = nullptr; }
+        }
         if (!context) { // older or embedded drivers
+            const bool first = !es; es = true;
+            plat::otherGl();
             SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
             SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
             context = SDL_GL_CreateContext(w);
+#ifdef _WIN32
+            // The driver is switched now, but this window belongs to the old one and has to be made again.
+            if (first && context) { SDL_GL_DestroyContext(context); context = nullptr; again = true; return false; }
+#endif
+            (void)first;
         }
-        if (!context) { SDL_Log("OpenGL 3.3 or OpenGL ES 3.0 is needed: %s", SDL_GetError()); return false; }
+        if (!context) {
+            SDL_Log("OpenGL 3.3 or OpenGL ES 3.0 is needed: %s", SDL_GetError());
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kName, "Utage could not start drawing. It needs a graphics driver with OpenGL 3.3 or OpenGL ES 3.0; updating the driver may help.", nullptr);
+            return false;
+        }
         gfx = std::make_unique<Gfx>();
         if (!gfx->init()) return false;
         text = std::make_unique<Text>(*gfx);
@@ -108,6 +127,7 @@ struct Shell {
         if (showing) return;
         if (!startVideo()) return;
         if (!overlay) { look(); overlay = plat::openOverlay(int(S.screen)); fresh = 6; }
+        if (overlay && !startGl(overlay) && again) { again = false; plat::closeOverlay(overlay); overlay = plat::openOverlay(int(S.screen)); }
         if (!overlay || !startGl(overlay)) { SDL_Log("overlay: %s", SDL_GetError()); if (overlay) plat::closeOverlay(overlay); overlay = nullptr; return; }
         SDL_GL_SetSwapInterval(1);
         if (!scene) { scene = std::make_unique<Scene>(*gfx, *text, false); scene->exit = [this] { hide(); }; scene->settings = [this] { hide(); openWindow(); }; }
@@ -132,7 +152,7 @@ struct Shell {
         if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &room) && room.w > 0) { ww = std::min(ww, room.w * 94 / 100); wh = std::min(wh, room.h * 92 / 100); }
         if (ww != 1360 || wh != 840) { SDL_SetWindowSize(window, ww, wh); SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED); }
         SDL_SetWindowMinimumSize(window, std::min(ww, int(1040 * k)), std::min(wh, int(620 * k)));
-        if (!startGl(window)) { SDL_DestroyWindow(window); window = nullptr; return; }
+        if (!startGl(window)) { SDL_DestroyWindow(window); window = nullptr; if (again) { again = false; openWindow(); } return; }
         SDL_GL_SetSwapInterval(1);
         Clock::t = now();
         panel = std::make_unique<Panel>(*gfx, *text);

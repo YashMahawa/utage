@@ -196,6 +196,7 @@ void closeOverlay(SDL_Window* w) {
 void beforeFrame(SDL_Window*) {}
 void veil(SDL_Window*) {} // Wayland shows nothing before the first picture
 void afterFrame(SDL_Window*) {}
+void otherGl() {}
 void setOpaque(SDL_Window* w, bool solid) {
     static SDL_Window* last; static bool was; static int lw, lh;
     int ww = 0, hh = 0;
