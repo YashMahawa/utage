@@ -95,7 +95,7 @@ Each one is a starting point. Change the typeface, size, glow, glass, background
 | | |
 |---|---|
 | Program | 1.7 MB, plus a 4 MB font. It uses the libraries your system already has |
-| Memory while it waits | under 20 MB (16 MB measured on Arch Linux, December 2026) |
+| Memory while it waits | about 10 MB of its own share (PSS). Tools that also count shared system libraries (RSS) show up to 27 MB. Measured on Arch Linux, December 2026 |
 
 ## Privacy
 
