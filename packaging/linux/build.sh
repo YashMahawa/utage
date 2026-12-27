@@ -21,7 +21,7 @@ if [ ! -f "$pre/lib/libicuuc.a" ]; then
   cd "$work"; tar xzf icu.tgz; rm -rf icu/source/data; unzip -q icudata.zip -d icu/source
   cat > filter.json <<'J'
 { "strategy": "additive",
-  "featureFilters": { "brkitr_rules": "include", "brkitr_tree": "include", "brkitr_dictionaries": "include", "translit": "include", "normalization": "include", "misc": "include", "confusables": "exclude", "unames": "include", "ulayout": "include", "uemoji": "include" } }
+  "featureFilters": { "brkitr_rules": "include", "brkitr_tree": "include", "brkitr_dictionaries": "include", "translit": "include", "normalization": "include", "misc": "include", "confusables": "exclude", "unames": "include", "cnvalias": "include", "unicore": "include", "ulayout": "include", "uemoji": "include" } }
 J
   mkdir -p icu/b; cd icu/b
   ICU_DATA_FILTER_FILE="$work/filter.json" ../source/configure --prefix="$pre" --enable-static --disable-shared --disable-tests --disable-samples --disable-extras --disable-icuio --with-data-packaging=static >/dev/null

@@ -68,6 +68,11 @@ jobs:
         if: matrix.arch == 'x64'
         shell: pwsh
         run: .\tools\testplayer\check.ps1
+      - name: Install, update and remove it
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        env: { KEY: '${{ secrets.UTAGE_SIGNING_KEY }}' }
+        run: .\tools\testplayer\setup.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'windows-${{ matrix.arch }}', path: dist, if-no-files-found: ignore }

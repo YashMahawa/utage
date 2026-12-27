@@ -13,7 +13,9 @@
   $want = Get-Content $sums | Where-Object { $_ -match "  $([regex]::Escape($name))$" } | ForEach-Object { $_.Substring(0, 64) }
   Remove-Item $sums
   if (-not $want -or (Get-FileHash $file).Hash -ne $want) { Remove-Item $file; throw 'The download is damaged, please try again.' }
-  Start-Process $file '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=settings' -Wait
+  $setup = Start-Process $file '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=settings' -PassThru
+  $setup.WaitForExit() # -Wait would also wait for Utage itself
+  if ($setup.ExitCode) { throw "The installer stopped with code $($setup.ExitCode)." }
   Remove-Item $file
   Write-Host 'Installed. Play a song and press Alt+K.'
 }
