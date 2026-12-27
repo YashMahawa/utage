@@ -7,7 +7,7 @@
 
 <p align="center"><a href="https://utage.vexlor.dev"><b>utage.vexlor.dev</b></a></p>
 
-<p align="center"><a href="https://utage.vexlor.dev/#film"><img src="website/assets/film.jpg" width="860" alt="Utage showing Blinding Lights with the words lighting as they are sung. Opens the film."></a><br><a href="https://utage.vexlor.dev/#film">Watch the 46-second film</a></p>
+https://github.com/user-attachments/assets/812cb84e-dbaa-44d1-83c9-9adba851bce9
 
 <p align="center">
   <a href="https://github.com/YashMahawa/utage/actions/workflows/ci.yml"><img src="https://github.com/YashMahawa/utage/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
