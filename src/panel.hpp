@@ -49,6 +49,7 @@ private:
     void row(const Setting& s, Rect r, float a);
     void nav(float w);
     void presetStrip(Rect r);
+    Style fitted(std::string_view s, Style t, float width); // a little smaller when a name is long
     void endRename(bool keep);
     void renderThumb(size_t i, int w, int h);
     void picture(const Setting& s, int option, Rect r, float a, float on);

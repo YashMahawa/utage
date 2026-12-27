@@ -119,6 +119,7 @@ static std::function<void()> onHot;
 constexpr int kHot = 0x5574;
 
 bool needsEvents() { return true; }
+bool restarts() { return false; }
 void beforeVideo() {
     SetCurrentProcessExplicitAppUserModelID(L"dev.agichaos.utage");
     SDL_SetHint(SDL_HINT_WINDOWS_CLOSE_ON_ALT_F4, "1");
@@ -256,5 +257,6 @@ bool reduceMotion() {
     if (now() - asked > 2) { asked = now(); SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0); }
     return !on;
 }
+void trimMemory() { HeapCompact(GetProcessHeap(), 0); }
 size_t residentMemory() { PROCESS_MEMORY_COUNTERS_EX c{}; c.cb = sizeof c; return GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&c), sizeof c) ? c.PrivateUsage : 0; }
 }

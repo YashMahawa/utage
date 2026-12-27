@@ -293,6 +293,7 @@ struct Shell {
     void release() {
         dropGpu();
         app.art.release();
+        plat::trimMemory();
     }
     void stop() {
         dropGpu();
@@ -391,7 +392,7 @@ int main(int argc, char** argv) {
         } else {
             const bool idle = drew && !shell.window && !shell.overlay;
             const double left = idle ? shell.hiddenAt + S.keepReady - now() : 1;
-            if (idle && left <= 0 && !app.settingsDirty) { drew = false; if (plat::needsEvents()) shell.release(); else { media::stop(); net::stop(); plat::freshBackground(); shell.quit = true; } }
+            if (idle && left <= 0 && !app.settingsDirty) { drew = false; if (!plat::restarts()) shell.release(); else { media::stop(); net::stop(); plat::freshBackground(); shell.quit = true; } }
             // Without a window SDL would look for events a thousand times a second.
             if (!shell.window && !shell.overlay) {
                 const bool busy = app.lyrics.loading || app.art.looking || app.between() || app.settingsDirty;

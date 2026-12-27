@@ -1,7 +1,10 @@
+#include <unistd.h>
+#include <fcntl.h>
 // macOS: a borderless window above the menu bar, a menu bar item, and a Carbon shortcut,
 // which needs no permission.
 #define Rect MacRect // an old QuickDraw name that clashes with ours
 #import <AppKit/AppKit.h>
+#include <malloc/malloc.h>
 #import <Carbon/Carbon.h>
 #undef Rect
 #include "platform.hpp"
@@ -31,6 +34,7 @@ static void ask(const char* c) { const std::string s = c; runOnMain([s] { if (pl
 namespace plat {
 static NSWindow* native(SDL_Window* w) { return (__bridge NSWindow*)SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr); }
 bool needsEvents() { return true; }
+bool restarts() { return true; }
 void beforeVideo() {
     SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
     SDL_SetHint(SDL_HINT_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK, "0");
@@ -173,12 +177,19 @@ void setStartAtLogin(bool on) {
         [d writeToURL:[NSURL fileURLWithPath:@(agent().c_str())] error:nil];
     }
 }
-bool freshBackground() { return false; }
+bool freshBackground() { // Apple's OpenGL keeps about 100 MB until the process image is replaced
+    stopListening();
+    const std::string self = NSBundle.mainBundle.executablePath.UTF8String;
+    for (int fd = 3, most = getdtablesize(); fd < most; fd++) fcntl(fd, F_SETFD, FD_CLOEXEC);
+    execl(self.c_str(), self.c_str(), "--background", nullptr);
+    return false;
+}
 bool reduceMotion() {
     static double asked = -10; static bool on;
     if (now() - asked > 2) { asked = now(); on = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
     return on;
 }
+void trimMemory() { malloc_zone_pressure_relief(nullptr, 0); }
 size_t residentMemory() { // what Activity Monitor calls Memory
     task_vm_info_data_t i; mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
     return task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&i), &n) == KERN_SUCCESS ? size_t(i.phys_footprint) : 0;

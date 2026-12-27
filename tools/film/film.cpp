@@ -131,6 +131,11 @@ int main(int argc, char** argv) {
         std::sort(all.begin(), all.end()); std::sort(own.begin(), own.end());
         auto at = [](const std::vector<double>& v, double q) { return v[size_t(q * double(v.size() - 1))]; };
         printf("%s, %dx%d: typical %.2f ms, slowest 1%% %.2f ms, processor part %.2f ms (%zu frames)\n", reinterpret_cast<const char*>(name(GL_RENDERER)), w, h, at(all, 0.5), at(all, 0.99), at(own, 0.5), all.size());
+        const double mb = 1048576, open = double(plat::residentMemory()) / mb;
+        scene.reset(); panel.reset(); app.art.release();
+        text.~Text(); gfx.~Gfx();
+        SDL_GL_MakeCurrent(nullptr, nullptr); SDL_GL_DestroyContext(gl); SDL_DestroyWindow(win); plat::trimMemory(); SDL_Delay(1500);
+        printf("memory while drawing %.0f MB, given back to %.0f MB\n", open, double(plat::residentMemory()) / mb);
         fflush(nullptr); _Exit(0);
     }
     FILE* seen = alpha && !still ? popen(grey.c_str(), "w") : nullptr;

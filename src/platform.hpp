@@ -14,6 +14,7 @@ bool listen(std::function<std::string(const std::string&)> onCommand);         /
 void stopListening();
 // ---- windows ----
 bool needsEvents();                                                            // shortcuts arrive through the window system
+bool restarts();                                                               // freshBackground() works here
 void waitEvents(double seconds);                                                // sleep until the window system or wakeEvents() has something
 void wakeEvents();                                                              // from any thread
 void afterVideo();
@@ -59,5 +60,6 @@ bool startAtLogin();
 void setStartAtLogin(bool on);
 bool freshBackground();                                                        // return all graphics memory to the system
 bool reduceMotion();
+void trimMemory();                                                              // freed memory goes back to the system
 size_t residentMemory();
 }

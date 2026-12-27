@@ -2,6 +2,9 @@
 // full-screen window everywhere else.
 #include "platform.hpp"
 #include "util.hpp"
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -218,6 +221,7 @@ void setStartAtLogin(bool on) {
     else fs::remove(autostart(), ec);
 }
 bool needsEvents() { return false; }
+bool restarts() { return true; }
 void afterVideo() {}
 void waitEvents(double) {}
 void wakeEvents() {}
@@ -235,6 +239,11 @@ bool freshBackground() {
     return false;
 }
 bool reduceMotion() { return false; }
+void trimMemory() {
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+}
 size_t residentMemory() {
     std::istringstream in(readFile("/proc/self/statm"));
     size_t total = 0, rss = 0;

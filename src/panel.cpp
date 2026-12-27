@@ -167,7 +167,8 @@ void Panel::row(const Setting& s, Rect r, float a) {
         Spring& p = values[id];
         if (fresh || (p.x == 0 && p.v == 0 && p.target == 0 && sel)) p.snap(float(sel));
         p.target = float(sel); p.step(22, 0.76f);
-        const Style o = st(pics ? 14.f : 15.f, 520);
+        Style o = st(pics ? 14.f : 15.f, 520);
+        for (auto t : s.options) o = fitted(t, o, w - (pics ? 8 : 12));
         if (!pics) gfx.rect({r.x, y, r.w, hh}, 11, {0, 0, 0, 0.24f * a});
         if (!pics) gfx.rect({r.x + p.x * w + 3, y + 3, w - 6, hh - 6}, 8, white(0.95f * a));
         for (int i = 0; i < n; i++) {
@@ -178,7 +179,7 @@ void Panel::row(const Setting& s, Rect r, float a) {
                 const Rect t = c.scaled(1 - 0.03f * h.press.x);
                 gfx.rect(t, 12, white((0.05f + 0.05f * e) * a));
                 picture(s, i, {t.x, t.y + 2, t.w, t.h - 26}, a, std::max(on, e * 0.6f));
-                text.put(s.options[size_t(i)], o, c.x + 4, c.y + c.h - 25, white(mixf(0.56f + 0.2f * e, 1, on) * a), w - 8, 0.5f);
+                text.put(s.options[size_t(i)], o, c.x + 4, c.y + c.h - 25 + (14 - o.size) * 0.6f, white(mixf(0.56f + 0.2f * e, 1, on) * a), w - 8, 0.5f);
             } else text.put(s.options[size_t(i)], o, c.x + 6, c.cy() - text.height(o) / 2, fade(mixc(white(0.60f + 0.3f * e), ink(1), on), a), w - 12, 0.5f);
         }
         notes(y + float((n + cols - 1) / cols) * (hh + gap) + 6, r.w);
@@ -277,11 +278,25 @@ void Panel::renderThumb(size_t i, int w, int h) {
     gfx.endTarget();
     S = keep; Clock::reduce = reduce; Clock::moving = moving; Clock::dt = dt;
 }
+// How many designs show at once, and how wide each is. Names stay readable in a narrow window.
+static std::pair<float, float> stripTiles(float width) {
+    const size_t n = presets().size();
+    float seen = n < 6 ? 5 : n == 6 ? 6 : 6.5f;
+    auto each = [&] { return (width - 14 * std::ceil(seen)) / (seen + 1); };
+    while (seen > 2.5f && each() < 74) seen = std::ceil(seen) - 0.5f - (seen == std::floor(seen) ? 0 : 1);
+    return {seen, each()};
+}
+Style Panel::fitted(std::string_view s, Style t, float width) {
+    const float w = text.width(s, t);
+    if (w > width) t.size = std::max(t.size * 0.74f, t.size * width / w);
+    return t;
+}
 void Panel::presetStrip(Rect r) {
     const auto& ps = presets();
     // Six fit; beyond that half of the next one shows that there is more.
-    const float seen = ps.size() < 6 ? 5 : ps.size() == 6 ? 6 : 6.5f, gap = 14, w = (r.w - gap * std::ceil(seen)) / (seen + 1), h = w * 9 / 16;
-    const Style name = st(15, 560);
+    const auto [seen, w] = stripTiles(r.w); const float gap = 14, h = w * 9 / 16;
+    Style name = st(15, 560);
+    for (auto& p : ps) name = fitted(p.own ? "" : p.name, name, w + 6);
     // Designs slide under a fixed place for making a new one.
     const Rect area{r.x, r.y, r.w - w - gap, h + 40};
     const float most = std::max(0.f, float(ps.size()) * (w + gap) - gap - area.w);
@@ -332,7 +347,8 @@ void Panel::presetStrip(Rect r) {
     const Rect t = Rect{b.r.x, r.y + (1 - smooth(in)) * 18, w, h}.scaled(1 + 0.045f * e - 0.04f * b.press.x);
     gfx.rect(t, 11, white((0.10f + 0.07f * clampf(e, 0, 1)) * in));
     icon::draw(text, icon::Plus, t.cx(), t.cy(), 26, white((0.8f + 0.2f * clampf(e, 0, 1)) * in), 2.2f);
-    text.put("Create custom", name, b.r.x - 7, r.y + h + 11, white((0.60f + 0.35f * clampf(e, 0, 1)) * in), w + 14, 0.5f);
+    const Style own = fitted("Create custom", st(15, 560), slides ? w : w + 14);
+    text.put("Create custom", own, b.r.x - (slides ? 0 : 7), r.y + h + 11 + (name.size - own.size) * 0.6f, white((0.60f + 0.35f * clampf(e, 0, 1)) * in), slides ? w : w + 14, 0.5f);
 }
 void Panel::endRename(bool keep) {
     if (renaming >= 0 && keep) { renameDesign(size_t(renaming), draft); app.touchSettings(); }
@@ -347,7 +363,7 @@ void Panel::draw(float w, float h) {
     const std::string name = pages[size_t(page)];
     const float navW = 214, iw = clampf(W * 0.31f, 350, 440), cw = W - navW - iw;
     inspector = {W - iw, 0, iw, H};
-    const float stripW = cw - 56, stripH = (stripW - 14 * 5) / 6 * 9 / 16 + 34;
+    const float stripW = cw - 56, stripH = stripTiles(stripW).second * 9 / 16 + 34;
     const float pw = std::floor(std::min(cw - 56, (H - stripH - 110) * 16 / 9)), ph = std::floor(pw * 9 / 16);
     const float px = navW + (cw - pw) / 2, py = std::floor((H - ph - stripH - 34) / 2);
     previewRect = {px, py, pw, ph};
@@ -365,7 +381,7 @@ void Panel::draw(float w, float h) {
     // Preset pictures refresh one per frame once the colours have settled.
     thumbs.resize(presets().size());
     if (thumbArt != app.art.revision || thumbTrack != app.trackRevision) { thumbArt = app.art.revision; thumbTrack = app.trackRevision; thumbWait = Clock::t + (thumbs[0].t.tex ? 1.6 : 0.12); for (auto& t : thumbs) t.stale = true; }
-    if (Clock::t > thumbWait) for (size_t i = 0; i < thumbs.size(); i++) if (thumbs[i].stale) { const float ow = (stripW - 14 * 5) / 6 * gfx.scale * 1.05f; renderThumb(i, int(ow), int(ow * 9 / 16)); thumbs[i].stale = false; Clock::moving = true; break; }
+    if (Clock::t > thumbWait) for (size_t i = 0; i < thumbs.size(); i++) if (thumbs[i].stale) { const float ow = stripTiles(stripW).second * gfx.scale * 1.05f; renderThumb(i, int(ow), int(ow * 9 / 16)); thumbs[i].stale = false; Clock::moving = true; break; }
 
     // The room around the player is lit by the same music.
     FluidLook room; room.vignette = 0.45f; room.alpha = 1;
