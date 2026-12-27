@@ -44,7 +44,7 @@ struct Settings {
     // Sources and storage
     float online = 1, artOnline = 1, artQuality = 0;
     float bini = 1, lyricsplus = 1, betterlyrics = 1, portato = 1, lrcmux = 1, unison = 1, kugou = 1, lrclib = 1, musixmatch = 1;
-    float cacheMb = 300, keepReady = 30, screen = 0, autostart = 0;
+    float cacheMb = 300, keepReady = 30, screen = 0, autostart = 0, autoUpdate = 1;
     std::string hotkey = "Alt+K";
     std::string design;      // the person's own design in use; changes are kept in it
     std::string player;      // pinned player, empty = automatic

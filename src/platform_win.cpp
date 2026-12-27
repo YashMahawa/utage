@@ -281,7 +281,15 @@ void setStartAtLogin(bool on) {
     const std::wstring v = L"\"" + exePath() + L"\" --background";
     RegSetKeyValueW(HKEY_CURRENT_USER, kRun, L"Utage", REG_SZ, v.c_str(), DWORD((v.size() + 1) * sizeof(wchar_t)));
 }
-bool freshBackground() { return false; }
+bool freshBackground() {
+    stopListening();
+    std::wstring line = L"\"" + exePath() + L"\" --background";
+    STARTUPINFOW si{}; si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return true;
+}
 bool reduceMotion() {
     static double asked = -10; static BOOL on = TRUE;
     if (now() - asked > 2) { asked = now(); SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0); }
@@ -304,4 +312,30 @@ std::vector<Reading> japanese(const std::string& text) {
 }
 void trimMemory() { HeapCompact(GetProcessHeap(), 0); }
 size_t residentMemory() { PROCESS_MEMORY_COUNTERS_EX c{}; c.cb = sizeof c; return GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&c), sizeof c) ? c.PrivateUsage : 0; }
+
+// ---- updates ----
+fs::path updateTarget() {
+#ifdef UTAGE_RELEASE
+    std::error_code ec;
+    const fs::path dir = fs::path(exePath()).parent_path();
+    if (fs::exists(dir / "unins000.exe", ec)) return dir; // an installed copy; an unpacked one is the person's own
+#endif
+    return {};
+}
+const char* updateFile() {
+#ifdef _M_ARM64
+    return "Utage-windows-arm64-setup.exe";
+#else
+    return "Utage-windows-x64-setup.exe";
+#endif
+}
+// The installer waits for this process to end, replaces the files and starts Utage again.
+bool applyUpdate(const fs::path& file, bool window) {
+    std::wstring line = L"\"" + file.wstring() + L"\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=" + (window ? L"settings" : L"background");
+    STARTUPINFOW si{}; si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(file.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return true;
+}
 }

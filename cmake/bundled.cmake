@@ -1,4 +1,4 @@
-# Windows and macOS have no package manager to lean on, so the few libraries Utage
+# Windows, macOS and the ready-made Linux build cannot lean on a package manager, so the few libraries Utage
 # needs are fetched at fixed versions and linked in.
 include(FetchContent)
 set(FETCHCONTENT_QUIET ON)
@@ -62,7 +62,7 @@ target_link_libraries(utage PRIVATE SDL3::SDL3-static freetype hb bidi webpdecod
 target_include_directories(utage PRIVATE ${webp_SOURCE_DIR}/src)
 target_compile_definitions(utage PRIVATE UTAGE_WEBP)
 
-if(WIN32)
+if(NOT APPLE)
   FetchContent_Declare(curl URL ${G}/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.xz
     URL_HASH SHA256=fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174 EXCLUDE_FROM_ALL)
   set(BUILD_CURL_EXE OFF)
@@ -70,7 +70,11 @@ if(WIN32)
   set(BUILD_MISC_DOCS OFF)
   set(ENABLE_CURL_MANUAL OFF)
   set(HTTP_ONLY ON)
-  set(CURL_USE_SCHANNEL ON)
+  if(WIN32)
+    set(CURL_USE_SCHANNEL ON)
+  else()
+    set(CURL_USE_OPENSSL ON)
+  endif()
   set(CURL_USE_LIBPSL OFF)
   set(CURL_USE_LIBSSH2 OFF)
   set(USE_NGHTTP2 OFF)

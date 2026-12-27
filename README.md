@@ -21,26 +21,50 @@ It runs on **Windows, macOS and Linux**, with the same engine and each system's 
 
 ## Install
 
-| | |
-|---|---|
-| **Windows** 10 (1903) or 11 | [Installer](https://github.com/YashMahawa/utage/releases/latest/download/Utage-windows-x64-setup.exe), or [for ARM](https://github.com/YashMahawa/utage/releases/latest/download/Utage-windows-arm64-setup.exe) |
-| **macOS** 13 or later, Apple silicon and Intel | [Utage for Mac](https://github.com/YashMahawa/utage/releases/latest/download/Utage-macos.zip) |
-| **Linux** | build it with the two commands below |
+**Windows** 10 (1903) or 11: download the [installer](https://github.com/YashMahawa/utage/releases/latest/download/Utage-windows-x64-setup.exe) ([for ARM](https://github.com/YashMahawa/utage/releases/latest/download/Utage-windows-arm64-setup.exe)), or paste this into PowerShell:
 
-Open Utage once, then press <kbd>Alt</kbd>+<kbd>K</kbd> (<kbd>Option</kbd>+<kbd>K</kbd> on a Mac) while a song plays. On Linux you bind the key yourself, as shown below. The shortcut and the option to start with your computer are under **System** in the settings.
+```powershell
+irm https://utage.vexlor.dev/install.ps1 | iex
+```
 
-The apps are not signed with a paid certificate, so each system asks once:
+**macOS** 13 or later, Apple silicon and Intel: paste this into Terminal, or download the [disk image](https://github.com/YashMahawa/utage/releases/latest/download/Utage-macos.dmg) and drag Utage to Applications:
+
+```sh
+curl -fsSL https://utage.vexlor.dev/install.sh | sh
+```
+
+**Linux**, any distribution from 2022 or later (glibc 2.35):
+
+```sh
+curl -fsSL https://utage.vexlor.dev/install.sh | sh
+```
+
+Everything is installed for your user only, without a password. Open Utage once, then press <kbd>Alt</kbd>+<kbd>K</kbd> (<kbd>Option</kbd>+<kbd>K</kbd> on a Mac) while a song plays. On Linux you bind the key yourself, in your desktop's settings, to `~/.local/bin/utage --toggle`. On Hyprland:
+
+```
+bind = ALT, K, exec, ~/.local/bin/utage --toggle
+```
+
+The apps are not signed with a paid certificate. The commands above avoid most of the warnings; with a downloaded file each system asks once:
 
 - **Windows** may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
-- **macOS** will refuse the first time. Move Utage to Applications, try to open it, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
+- **macOS** refuses the first time. Try to open Utage, then go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 
-`SHA256SUMS.txt` in each [release](https://github.com/YashMahawa/utage/releases) lists the checksums.
+### Updates
 
-### Linux
+Utage looks for a new version once a day, downloads it and puts it in place while you are not using it. **System > Updates** in the settings shows the version, checks at once, or switches this off. Each download is compared with a list of checksums signed with a key that only this project holds, and anything else is thrown away.
 
-Utage is built on your machine and installed for your user only.
+To remove it: Windows Settings > Apps, or on macOS and Linux
 
-<details open><summary><b>Arch</b></summary>
+```sh
+curl -fsSL https://utage.vexlor.dev/install.sh | sh -s -- --uninstall
+```
+
+### Build it yourself
+
+On Linux, install what it needs and run the script. A copy you built does not update itself.
+
+<details><summary><b>Arch</b></summary>
 
 ```sh
 sudo pacman -S --needed base-devel cmake git sdl3 freetype2 harfbuzz fribidi fontconfig icu curl libwebp libpulse wayland wayland-protocols ffmpeg
@@ -64,13 +88,7 @@ git clone --depth 1 https://github.com/YashMahawa/utage
 cd utage && ./install.sh
 ```
 
-Then bind a key to `utage --toggle` in your desktop's settings. On Hyprland:
-
-```
-bind = SUPER, U, exec, utage --toggle
-```
-
-Open **Utage** from your launcher for the settings window. `~/.local/bin` has to be on your `PATH`.
+`packaging/` has what makes the downloads for each system.
 
 ## Five looks
 
@@ -119,7 +137,7 @@ Measured in December 2026 on one machine or virtual machine each. While it waits
 
 ## Privacy
 
-There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and Apple's and Deezer's search for covers. Moving covers come from the album's public Apple Music page. Results are kept in a cache folder on your computer. Both kinds of lookup can be switched off in **Sources**.
+There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and Apple's and Deezer's search for covers. Moving covers come from the album's public Apple Music page. Results are kept in a cache folder on your computer. Both kinds of lookup can be switched off in **Sources**. Once a day it asks GitHub whether there is a new version, unless you switch that off in **System**.
 
 ## Known limits
 
@@ -144,7 +162,7 @@ On Windows (Visual Studio with the Clang tools) use `cmake -B build -T ClangCL`;
 
 ## Credits
 
-[SDL](https://libsdl.org), [FreeType](https://freetype.org), [HarfBuzz](https://harfbuzz.github.io), [FriBidi](https://github.com/fribidi/fribidi), [ICU](https://icu.unicode.org), [stb_image](https://github.com/nothings/stb) and Google Sans Flex ([OFL](assets/GoogleSansFlex-OFL.txt)). The lyric motion began in the author's fork of [Caelestia](https://github.com/caelestia-dots/shell).
+[SDL](https://libsdl.org), [FreeType](https://freetype.org), [HarfBuzz](https://harfbuzz.github.io), [FriBidi](https://github.com/fribidi/fribidi), [ICU](https://icu.unicode.org), [FFmpeg](https://ffmpeg.org) (in the Linux download, LGPL), [TweetNaCl](https://tweetnacl.cr.yp.to), [stb_image](https://github.com/nothings/stb) and Google Sans Flex ([OFL](assets/GoogleSansFlex-OFL.txt)). The lyric motion began in the author's fork of [Caelestia](https://github.com/caelestia-dots/shell).
 
 The film's music was written for it, played on the free VSCO 2 Community Edition orchestra (CC0). The songs, lyrics and covers shown belong to their owners and appear only to show the app; Utage is not connected to them.
 

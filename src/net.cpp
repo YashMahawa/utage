@@ -10,7 +10,7 @@
 
 namespace net {
 namespace {
-struct Job { std::string url, body; int timeout; BodyFn fn; std::vector<std::string> headers; curl_slist* list = nullptr; };
+struct Job { std::string url, body; int timeout; BodyFn fn; std::vector<std::string> headers; curl_slist* list = nullptr; std::function<void(int)> progress; int percent = 0; };
 constexpr size_t kMaxBody = 48u << 20;
 
 struct Http {
@@ -43,6 +43,15 @@ struct Http {
                 curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
                 curl_easy_setopt(e, CURLOPT_ACCEPT_ENCODING, "");
                 curl_easy_setopt(e, CURLOPT_USERAGENT, "Utage/1.0");
+#ifdef UTAGE_PORTABLE // one build for every distribution, and each keeps its certificates elsewhere
+                static const char* roots = [] {
+                    std::error_code ec;
+                    for (const char* p : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem"})
+                        if (fs::exists(p, ec)) return p;
+                    return static_cast<const char*>(nullptr);
+                }();
+                if (roots) curl_easy_setopt(e, CURLOPT_CAINFO, roots);
+#endif
                 for (auto& h : j->headers) j->list = curl_slist_append(j->list, h.c_str());
                 if (j->list) curl_easy_setopt(e, CURLOPT_HTTPHEADER, j->list);
                 curl_easy_setopt(e, CURLOPT_WRITEDATA, j);
@@ -52,6 +61,16 @@ struct Http {
                     j->body.append(p, s * n);
                     return s * n;
                 });
+                if (j->progress) {
+                    curl_easy_setopt(e, CURLOPT_NOPROGRESS, 0L);
+                    curl_easy_setopt(e, CURLOPT_XFERINFODATA, j);
+                    curl_easy_setopt(e, CURLOPT_XFERINFOFUNCTION, +[](void* u, curl_off_t all, curl_off_t got, curl_off_t, curl_off_t) -> int {
+                        auto* j = static_cast<Job*>(u);
+                        const int p = all > 4096 ? int(got * 100 / all) : 0;
+                        if (p != j->percent) { j->percent = p; runOnMain([f = j->progress, p] { f(p); }); }
+                        return 0;
+                    });
+                }
                 curl_multi_add_handle(mh, e);
             }
             curl_multi_perform(mh, &running);
@@ -104,8 +123,8 @@ Http http;
 Worker worker;
 }
 
-void get(const std::string& url, int timeoutMs, BodyFn fn, std::vector<std::string> headers) {
-    { std::lock_guard l(http.m); http.queue.push_back(new Job{url, {}, timeoutMs, std::move(fn), std::move(headers)}); }
+void get(const std::string& url, int timeoutMs, BodyFn fn, std::vector<std::string> headers, std::function<void(int)> progress) {
+    { std::lock_guard l(http.m); http.queue.push_back(new Job{url, {}, timeoutMs, std::move(fn), std::move(headers), nullptr, std::move(progress)}); }
     if (!http.thread.joinable()) http.thread = std::thread([] { http.loop(); });
     if (CURLM* m = http.multi) curl_multi_wakeup(m);
 }

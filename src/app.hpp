@@ -6,7 +6,10 @@
 #include "settings.hpp"
 
 constexpr const char* kName = "Utage";
-constexpr const char* kVersion = "0.1.0";
+#ifndef UTAGE_VERSION
+#define UTAGE_VERSION "0"
+#endif
+constexpr const char* kVersion = UTAGE_VERSION;
 
 struct App {
     LyricStore lyrics;

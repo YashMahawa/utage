@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "updates.hpp"
 #include "breaks.hpp"
 #include "icons.hpp"
 #include "platform.hpp"
@@ -48,7 +49,7 @@ void Panel::changed(const Setting& s) {
 // Options that change a shape are shown as that shape, not described.
 static bool pictured(const std::string& k) { return k == "layout" || k == "side" || k == "title_align" || k == "box" || k == "bar_style" || k == "lyric_align" || k == "backdrop" || k == "opening" || k == "closing" || k == "idle" || k == "break_style"; }
 
-std::string Panel::helpFor(const Setting& s) const { return s.kind == Setting::HotkeyPick && !hotkeyNote.empty() ? hotkeyNote : s.help; }
+std::string Panel::helpFor(const Setting& s) const { return s.kind == Setting::HotkeyPick && !hotkeyNote.empty() ? hotkeyNote : std::string_view(s.key) == "update" ? updates::help() : s.help; }
 
 float Panel::rowHeight(const Setting& s, float w) {
     const std::string h = helpFor(s);
@@ -211,6 +212,8 @@ void Panel::row(const Setting& s, Rect r, float a) {
     std::string value;
     if (s.kind == Setting::FontPick) value = S.font.empty() ? "Google Sans Flex" : S.font;
     else if (s.kind == Setting::HotkeyPick) value = record ? "Press the keys" : S.hotkey.empty() ? "None" : plat::comboLabel(S.hotkey);
+    else if (id == "update") value = updates::label();
+    else if (id == "releases") value = "Open";
     else if (id == "clear_cache") value = Clock::t - cleared < 2.5 ? "Cleared" : "Clear";
     else value = Clock::t - confirmReset < 3 ? "Press again" : "Reset";
     const Style o = st(15, 560);
@@ -249,6 +252,11 @@ void Panel::nav(float w) {
             if (page == int(i) && wave > 0.01f) text.glyph(word.glyphs[g], big, x, base - wave * 1.6f, white(0.55f * wave * stagger), white(0.55f * wave * stagger), Glow);
             text.glyph(word.glyphs[g], big, x, base - wave * 1.6f, white(page == int(i) ? ga : a), white(page == int(i) ? ga : a));
         }
+    }
+    if (updates::ready()) { // one press, wherever in the settings
+        const Style us = st(15, 560);
+        Hot& u = hot("updatenow", {28, H - 128, w - 52, 34});
+        text.put("Restart to update", us, 28, H - 111 - text.height(us) / 2, white((0.62f + 0.38f * clampf(u.hover.x, 0, 1)) * in), w - 52, 0.5f);
     }
     Hot& b = hot("open", {28, H - 84, w - 52, 52});
     const Rect r = b.r.scaled(1 + 0.02f * b.hover.x - 0.04f * b.press.x);
@@ -569,6 +577,7 @@ void Panel::button(bool down, int clicks) {
 }
 void Panel::act(const std::string& id) {
     if (id == "open") { if (openPlayer) openPlayer(); return; }
+    if (id == "updatenow") { updates::act(); return; }
     if (id == "resetpage") { resetPage(settingPages()[size_t(page)]); preview.invalidate(); app.touchSettings(); return; }
     if (id == "search") { searching = true; return; }
     if (id == "searchoff") { query.clear(); scroll = 0; return; }
@@ -604,7 +613,9 @@ void Panel::act(const std::string& id) {
         case Setting::FontPick: fontOpen = true; fontFilter.clear(); fontScroll = 0; break;
         case Setting::HotkeyPick: record = !record; break;
         case Setting::Action:
-            if (id == "clear_cache") { trimCache(true); cleared = Clock::t; }
+            if (id == "update") updates::act();
+            else if (id == "releases") openUrl("https://github.com/YashMahawa/utage/releases");
+            else if (id == "clear_cache") { trimCache(true); cleared = Clock::t; }
             else if (Clock::t - confirmReset < 3) { resetPage(""); preview.invalidate(); app.touchSettings(); confirmReset = -9; }
             else confirmReset = Clock::t;
             break;

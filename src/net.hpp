@@ -10,7 +10,8 @@ using MainFn = std::function<void()>;
 using BodyFn = std::function<MainFn(std::string body)>;
 
 namespace net {
-void get(const std::string& url, int timeoutMs, BodyFn onBody, std::vector<std::string> headers = {});
+void get(const std::string& url, int timeoutMs, BodyFn onBody, std::vector<std::string> headers = {},
+         std::function<void(int percent)> progress = {}); // on the main thread
 void work(std::function<MainFn()> job);
 void stop();
 std::string escape(const std::string& s);

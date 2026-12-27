@@ -221,7 +221,8 @@ static fs::path autostart() { return configDir().parent_path() / "autostart" / "
 bool startAtLogin() { std::error_code ec; return fs::exists(autostart(), ec); }
 void setStartAtLogin(bool on) {
     std::error_code ec;
-    if (on) writeFile(autostart(), "[Desktop Entry]\nType=Application\nName=Utage\nExec=utage --background\nX-GNOME-Autostart-enabled=true\n");
+    const std::string self = fs::read_symlink("/proc/self/exe", ec).string(); // sessions may not look in ~/.local/bin
+    if (on) writeFile(autostart(), "[Desktop Entry]\nType=Application\nName=Utage\nExec=\"" + (self.empty() ? "utage" : self) + "\" --background\nX-GNOME-Autostart-enabled=true\n");
     else fs::remove(autostart(), ec);
 }
 bool needsEvents() { return false; }

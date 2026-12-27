@@ -4,7 +4,7 @@ set -e
 here=$(cd "$(dirname "$0")/../.." && pwd); out="$here/dist"; mkdir -p "$out"
 gen=""; command -v ninja >/dev/null && gen="-G Ninja"
 for a in arm64 x86_64; do
-  cmake $gen -S "$here" -B "$here/build-$a" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=$a >/dev/null
+  cmake $gen -S "$here" -B "$here/build-$a" -DCMAKE_BUILD_TYPE=Release ${UTAGE_FLAGS:-} -DCMAKE_OSX_ARCHITECTURES=$a >/dev/null
   cmake --build "$here/build-$a" --target utage utage-video -j"$(sysctl -n hw.ncpu)"
 done
 app="$out/Utage.app"; rm -rf "$app"
@@ -23,4 +23,7 @@ codesign --force -s - "$app"/Contents/Frameworks/*.dylib
 codesign --force -s - "$app"
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" "$out/Utage-macos.zip"
+# The same app as a disk image: drag it to Applications.
+d=$(mktemp -d); ditto "$app" "$d/Utage.app"; ln -s /Applications "$d/Applications"
+hdiutil create -quiet -ov -volname Utage -srcfolder "$d" -format UDZO "$out/Utage-macos.dmg"; rm -rf "$d"
 ls -la "$out"

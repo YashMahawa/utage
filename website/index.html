@@ -94,19 +94,22 @@
         <p>Open it once, then press <b>Alt+K</b> while a song plays.</p>
         <p>Windows 10 (1903) or 11. There is <a href="https://github.com/YashMahawa/utage/releases/latest/download/Utage-windows-arm64-setup.exe">a version for ARM</a> too.</p>
         <p>Windows may warn that it doesn’t know the app, because it isn’t signed with a paid certificate. Choose More info, then Run anyway.</p>
+        <p>Or paste this into PowerShell:</p>
+        <pre><code>irm https://utage.vexlor.dev/install.ps1 | iex</code></pre>
       </div>
       <div class="sys" data-for="mac">
-        <a class="button" href="https://github.com/YashMahawa/utage/releases/latest/download/Utage-macos.zip">Download for Mac</a>
-        <p>Open it once, then press <b>Option+K</b> while a song plays.</p>
-        <p>macOS 13 or later, on Apple silicon and Intel.</p>
-        <p>Move Utage to Applications and try to open it. macOS will refuse the first time, because the app isn’t signed with a paid certificate. Go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
+        <p>Paste this into Terminal. It puts Utage in Applications and opens it.</p>
+        <pre><code>curl -fsSL https://utage.vexlor.dev/install.sh | sh</code></pre>
+        <button class="button copy">Copy the command</button>
+        <p>Then press <b>Option+K</b> while a song plays. It needs macOS 13 or later, on Apple silicon or Intel.</p>
+        <p>There is also <a href="https://github.com/YashMahawa/utage/releases/latest/download/Utage-macos.dmg">a disk image</a>. With that one macOS refuses the first time, because the app isn’t signed with a paid certificate. Go to System Settings, Privacy &amp; Security, and choose Open Anyway.</p>
       </div>
       <div class="sys" data-for="linux">
-        <p>Utage is built on your machine in a minute or two, for your user only.</p>
-        <div class="picker" id="distros" role="group" aria-label="Your distribution"><button aria-pressed="true" data-d="arch">Arch</button><button aria-pressed="false" data-d="fedora">Fedora</button><button aria-pressed="false" data-d="ubuntu">Ubuntu</button></div>
-        <pre><code id="cmd"></code></pre>
-        <button class="button" id="copy">Copy the commands</button>
-        <p>Then bind a key to <code>utage --toggle</code> in your desktop’s settings.</p>
+        <p>Paste this into a terminal. It installs for your user only, without a password.</p>
+        <pre><code>curl -fsSL https://utage.vexlor.dev/install.sh | sh</code></pre>
+        <button class="button copy">Copy the command</button>
+        <p>Then bind a key to <code>~/.local/bin/utage --toggle</code> in your desktop’s settings.</p>
+        <p>It runs on distributions from 2022 or later. You can also <a href="https://github.com/YashMahawa/utage#build-it-yourself">build it yourself</a>.</p>
       </div>
     </div>
   </div>
@@ -118,6 +121,7 @@
     <details name="q" open><summary>Is it free?</summary><p>Yes. The code is open under GPL-3.0, with no account, no adverts and no tracking.</p></details>
     <details name="q"><summary>What does it send?</summary><p>To find lyrics and covers it sends the title, artist, album and length of the song to public lyric and cover services. Nothing goes to us, because there is no server of ours. You can switch the lookups off and use your own lyric files.</p></details>
     <details name="q"><summary>Which players does it follow?</summary><p>Any player your system knows about: Spotify, browsers, music apps. It reads the media controls in Windows, Now Playing on a Mac, and MPRIS on Linux.</p></details>
+    <details name="q"><summary>How does it update?</summary><p>By itself. It looks once a day, downloads the new version, checks that it really comes from this project and puts it in place while you’re not using it. You can switch that off in the settings.</p></details>
     <details name="q"><summary>How well is it tested?</summary><p>On Linux it is made and tested on Hyprland; other desktops have had less testing. The Windows and Mac versions are new and were tested mostly on virtual machines. Reports are welcome.</p></details>
     <details name="q"><summary>Is the music in the film from the app?</summary><p>No. Utage plays nothing itself; it follows your player. The film has its own piece of music, and the songs on screen are silent.</p></details>
   </div>

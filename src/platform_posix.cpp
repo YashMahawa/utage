@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 #include <fcntl.h>
@@ -137,5 +138,74 @@ void stopListening() {
     unlink(socketPath().c_str());
     close(server); server = -1;
     close(wakePipe[0]); close(wakePipe[1]);
+}
+
+// ---- updates ----
+// Runs a program without a shell and waits for it.
+static bool runTool(std::vector<std::string> args) {
+    std::vector<char*> v;
+    for (auto& a : args) v.push_back(a.data());
+    v.push_back(nullptr);
+    const pid_t child = fork();
+    if (child < 0) return false;
+    if (!child) { execvp(v[0], v.data()); _exit(127); }
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0) if (errno != EINTR) return false;
+    return WIFEXITED(status) && !WEXITSTATUS(status);
+}
+#ifndef UTAGE_RELEASE
+fs::path updateTarget() { return {}; } // built from source: whoever built it updates it
+#else
+fs::path updateTarget() {
+    std::error_code ec;
+    const fs::path root = fs::weakly_canonical(assetPath("GoogleSansFlex.ttf"), ec)
+#ifdef __APPLE__
+        .parent_path().parent_path().parent_path(); // Utage.app/Contents/Resources
+    if (root.extension() != ".app" || root.string().find("/AppTranslocation/") != std::string::npos || access(root.c_str(), W_OK)) return {};
+#else
+        .parent_path().parent_path().parent_path(); // utage/share/utage
+    if (!fs::exists(root / "bin/utage", ec) || !fs::exists(root / "installed", ec)) return {}; // the installer leaves this mark
+#endif
+    return access(root.parent_path().c_str(), W_OK) ? fs::path() : root;
+}
+#endif
+const char* updateFile() {
+#ifdef __APPLE__
+    return "Utage-macos.zip";
+#elif defined(__aarch64__)
+    return "Utage-linux-arm64.tar.gz";
+#else
+    return "Utage-linux-x64.tar.gz";
+#endif
+}
+// Unpacked beside the old copy, so that the swap is two renames on one disk.
+bool applyUpdate(const fs::path& file, bool window) {
+    std::error_code ec;
+    const fs::path to = updateTarget();
+    if (to.empty()) return false;
+    const fs::path room = to.parent_path() / ".utage-update", old = room / "old";
+    fs::remove_all(room, ec); fs::create_directories(room, ec);
+#ifdef __APPLE__
+    const fs::path fresh = room / "Utage.app";
+    bool ok = runTool({"/usr/bin/ditto", "-x", "-k", file.string(), room.string()}) && runTool({"/usr/bin/codesign", "--verify", "--deep", "--strict", fresh.string()});
+#else
+    const fs::path fresh = room / "utage";
+    bool ok = runTool({"tar", "-xzf", file.string(), "-C", room.string()}) && fs::exists(fresh / "bin/utage", ec) && runTool({(fresh / "bin/utage").string(), "--version"});
+    if (ok) ok = writeFile(fresh / "installed", "");
+#endif
+    if (ok) { fs::rename(to, old, ec); ok = !ec; }
+    if (ok) { fs::rename(fresh, to, ec); if (ec) { ok = false; fs::rename(old, to, ec); } }
+    fs::remove_all(room, ec);
+    if (!ok) return false;
+    fs::remove(file, ec);
+#ifdef __APPLE__
+    const std::string exe = (to / "Contents/MacOS/Utage").string();
+#else
+    const std::string exe = (to / "bin/utage").string();
+#endif
+    for (int fd = 3, most = int(std::min<long>(sysconf(_SC_OPEN_MAX), 4096)); fd < most; fd++) fcntl(fd, F_SETFD, FD_CLOEXEC);
+    if (window) execl(exe.c_str(), exe.c_str(), "--settings", "System", nullptr);
+    else execl(exe.c_str(), exe.c_str(), "--background", nullptr);
+    return false;
 }
 }

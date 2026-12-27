@@ -4,6 +4,7 @@
 #include "net.hpp"
 #include "panel.hpp"
 #include "platform.hpp"
+#include "updates.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <condition_variable>
@@ -337,6 +338,7 @@ static const char* help =
     "  --show, --hide\n"
     "  --background   stay ready without a window\n"
     "  --status       print what the running copy is doing\n"
+    "  --update       look for a new version now and install it\n"
     "  --quit         stop the running copy\n"
     "  --version\n";
 
@@ -351,7 +353,7 @@ int main(int argc, char** argv) {
         cmd = argv[1];
         while (!cmd.empty() && cmd[0] == '-') cmd.erase(0, 1);
         if (cmd == "version") { printf("%s %s\n", kName, kVersion); return 0; }
-        static const std::vector<std::string> known{"toggle", "show", "hide", "background", "status", "trace", "quit", "settings", "next", "previous", "play-pause"};
+        static const std::vector<std::string> known{"toggle", "show", "hide", "background", "status", "trace", "quit", "settings", "update", "next", "previous", "play-pause"};
         if (std::find(known.begin(), known.end(), cmd) == known.end()) { fputs(help, cmd == "help" || cmd == "h" ? stdout : stderr); return cmd == "help" || cmd == "h" ? 0 : 2; }
     }
     if (cmd == "settings" && argc > 2) cmd = std::string("page ") + argv[2];
@@ -371,6 +373,7 @@ int main(int argc, char** argv) {
         else if (c == "next") media::next(app.player.id);
         else if (c == "previous") media::previous(app.player.id);
         else if (c == "play-pause") app.toggle();
+        else if (c == "update") { if (!updates::possible()) return "This copy was not installed from a download, so it does not update itself"; updates::now(); return updates::help(); }
         else if (c == "quit") shell.quit = true;
         else if (c == "trace") { // recent frames: start, shown time, work, swap, lyric position
             std::string o;
@@ -380,7 +383,7 @@ int main(int argc, char** argv) {
         }
         else if (c == "status") {
             Json j = Json::object();
-            j.set("version", std::string(kVersion)); j.set("showing", shell.showing); j.set("settings", shell.window != nullptr);
+            j.set("version", std::string(kVersion)); if (updates::possible()) { j.set("update", updates::label()); j.set("update_note", updates::help()); } j.set("showing", shell.showing); j.set("settings", shell.window != nullptr);
             j.set("player", app.player.name); j.set("title", app.player.title); j.set("position", app.position()); j.set("playing", app.player.playing);
             j.set("lyrics", double(app.lyrics.lines.size())); j.set("source", app.lyrics.selected); j.set("cover", app.art.cover != nullptr); j.set("video", !app.art.video.empty()); j.set("cover_changes", double(shell.scene ? shell.scene->swaps : 0));
             j.set("fps", shell.fps); j.set("frame_ms", shell.cpu * 1000); j.set("gpu_ms", double(shell.gfx ? shell.gfx->gpuMs : 0)); j.set("worst_ms", shell.worst * 1000); shell.worst = 0;
@@ -397,18 +400,22 @@ int main(int argc, char** argv) {
     if (plat::needsEvents()) shell.startVideo();
     S.autostart = plat::startAtLogin();
     shell.hotkey();
+    updates::start();
     run(cmd);
-    bool drew = false;
+    bool drew = false, renew = false;
+    const double started = now();
     while (!shell.quit) {
         drain();
         if (shell.quit) break;
-        lyricTick(app.lyrics); app.art.tick(); app.tick(); plat::pumpHotkeys();
+        lyricTick(app.lyrics); app.art.tick(); app.tick(); plat::pumpHotkeys(); updates::tick();
+        const bool away = !shell.window && !shell.overlay && now() - std::max(shell.hiddenAt, started) > 600;
+        if (updates::wanted() || (updates::ready() && S.autoUpdate > 0.5f && away)) { renew = true; break; }
         if (app.settingsDirty && now() - app.settingsAt > 0.5) { app.settingsDirty = false; saveSettings(); app.saveTiming(); }
         if (!video) {
             std::unique_lock g(queueLock);
             const bool busy = app.lyrics.loading || app.art.looking || app.between();
             if (busy) queueWake.wait_for(g, std::chrono::milliseconds(200), [] { return !queue.empty(); });
-            else queueWake.wait(g, [] { return !queue.empty(); });
+            else queueWake.wait_for(g, std::chrono::minutes(10), [] { return !queue.empty(); }); // a look at the calendar costs nothing
             continue;
         }
         SDL_Event e;
@@ -445,5 +452,6 @@ int main(int argc, char** argv) {
     net::stop();
     shell.stop();
     if (video) SDL_Quit();
+    if (renew && !updates::install(updates::wanted())) plat::freshBackground();
     return 0;
 }

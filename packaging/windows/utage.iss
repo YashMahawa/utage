@@ -30,12 +30,17 @@ Source: "{#Source}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
 Name: "{autoprograms}\Utage"; Filename: "{app}\Utage.exe"; AppUserModelID: "dev.agichaos.utage"
 [Run]
-Filename: "{app}\Utage.exe"; Flags: nowait postinstall; Description: "Open Utage"
+Filename: "{app}\Utage.exe"; Flags: nowait postinstall; Description: "Open Utage"; Check: not Updating
+Filename: "{app}\Utage.exe"; Parameters: "--{param:UPDATE|background}"; Flags: nowait; Check: Updating
 [UninstallRun]
 Filename: "{app}\Utage.exe"; Parameters: "--quit"; RunOnceId: "quit"; Flags: runhidden
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Utage"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
 [Code]
+function Updating: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|}') <> '';
+end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var r: Integer;
 begin
