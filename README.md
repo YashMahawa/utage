@@ -27,7 +27,7 @@ It runs on **Windows, macOS and Linux**, with the same engine and each system's 
 | **macOS** 13 or later, Apple silicon and Intel | [Utage for Mac](https://github.com/YashMahawa/utage/releases/latest/download/Utage-macos.zip) |
 | **Linux** | build it with the two commands below |
 
-Open Utage once, then press <kbd>Alt</kbd>+<kbd>K</kbd> (<kbd>Option</kbd>+<kbd>K</kbd> on a Mac) while a song plays. Both the shortcut and starting with your computer are under **System** in its settings.
+Open Utage once, then press <kbd>Alt</kbd>+<kbd>K</kbd> (<kbd>Option</kbd>+<kbd>K</kbd> on a Mac) while a song plays. On Linux you bind the key yourself, as shown below. The shortcut and the option to start with your computer are under **System** in the settings.
 
 The apps are not signed with a paid certificate, so each system asks once:
 
@@ -109,9 +109,13 @@ Each one is a starting point. Change the typeface, size, glow, glass, background
 
 ## What it uses
 
-| | |
-|---|---|
-@@MEM@@
+| | Program, plus a 4 MB font | Memory while it waits |
+|---|---|---|
+| Windows | 5.7 MB | 11 MB private |
+| macOS | 5 MB for each kind of Mac | 17 MB, plus 4 MB for the part that reads Now Playing |
+| Linux | 1.7 MB, using the libraries your system has | 10 MB (PSS) |
+
+Measured in December 2026 on one machine or virtual machine each. While it waits it uses no measurable processor time. With the player open it needs more, mostly for the cover and the graphics driver, and gives it back a while after you close it.
 
 ## Privacy
 
