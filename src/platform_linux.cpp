@@ -193,6 +193,8 @@ void closeOverlay(SDL_Window* w) {
     overlay = nullptr;
     SDL_DestroyWindow(w);
 }
+void beforeFrame(SDL_Window*) {}
+void afterFrame(SDL_Window*) {}
 void setOpaque(SDL_Window* w, bool solid) {
     static SDL_Window* last; static bool was; static int lw, lh;
     int ww = 0, hh = 0;
@@ -239,6 +241,7 @@ bool freshBackground() {
     return false;
 }
 bool reduceMotion() { return false; }
+std::vector<Reading> japanese(const std::string&) { return {}; }
 void trimMemory() {
 #ifdef __GLIBC__
     malloc_trim(0);

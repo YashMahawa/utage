@@ -1,5 +1,8 @@
 // Windows: a borderless window above everything, a tray icon and a system-wide shortcut.
 #include "win.hpp"
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Globalization.h>
+#include "../romanisation/romanise.hpp"
 #include "platform.hpp"
 #include "util.hpp"
 #include "stb_image.h"
@@ -190,6 +193,8 @@ void closeOverlay(SDL_Window* w) {
     SDL_DestroyWindow(w);
 }
 void focusOverlay(SDL_Window* w) { SDL_RaiseWindow(w); SetForegroundWindow(native(w)); SetFocus(native(w)); }
+void beforeFrame(SDL_Window*) {}
+void afterFrame(SDL_Window*) {}
 void setOpaque(SDL_Window*, bool) {}
 std::vector<Snapshot> snapshots() {
     std::vector<Snapshot> out;
@@ -256,6 +261,21 @@ bool reduceMotion() {
     static double asked = -10; static BOOL on = TRUE;
     if (now() - asked > 2) { asked = now(); SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0); }
     return !on;
+}
+std::vector<Reading> japanese(const std::string& text) {
+    std::vector<Reading> out;
+    try {
+        thread_local const bool ready = [] { try { winrt::init_apartment(); } catch (...) {} return true; }(); (void)ready;
+        const auto words = winrt::Windows::Globalization::JapanesePhoneticAnalyzer::GetWords(winrt::to_hstring(text)); // null beyond 100 characters
+        if (!words) return out;
+        size_t at = 0;
+        for (const auto& w : words) {
+            const size_t n = toU32(winrt::to_string(w.DisplayText())).size();
+            out.push_back({at, at + n, trim(utage::romanize(winrt::to_string(w.YomiText()), "und"))});
+            at += n;
+        }
+    } catch (...) { out.clear(); }
+    return out;
 }
 void trimMemory() { HeapCompact(GetProcessHeap(), 0); }
 size_t residentMemory() { PROCESS_MEMORY_COUNTERS_EX c{}; c.cb = sizeof c; return GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&c), sizeof c) ? c.PrivateUsage : 0; }

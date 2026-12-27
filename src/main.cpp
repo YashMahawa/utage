@@ -181,6 +181,7 @@ struct Shell {
         if (w == overlay && shots.size() > 1) if (const SDL_DisplayID d = SDL_GetDisplayForWindow(w); d != shotOf)
             for (auto& s : shots) if (s.display == d) { shotOf = d; Scene::setDesktop(s.px, s.w, s.h); }
         SDL_GL_MakeCurrent(w, context);
+        plat::beforeFrame(w);
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(w, &pw, &ph);
         const float s = dpr(w);
@@ -201,6 +202,7 @@ struct Shell {
         cpu = cpu ? cpu * 0.95 + spent * 0.05 : spent;
         worst = std::max(worst, spent);
         SDL_GL_SwapWindow(w);
+        plat::afterFrame(w);
         trace[traceAt] = {start, at, spent, now() - start - spent, w == overlay ? double(scene->lyricOffset()) : 0}; traceAt = (traceAt + 1) % trace.size();
         if (++frames, start - fpsAt >= 1) { fps = frames / (start - fpsAt); frames = 0; fpsAt = start; }
         if (overlay && !showing && scene->closed()) {
@@ -314,6 +316,11 @@ static const char* help =
     "  --version\n";
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "--spell") { // how a line reads in Latin letters
+        LyricLine l; l.text = argv[2];
+        puts(lyr::romanised({l}, true)[0].text.c_str());
+        return 0;
+    }
     std::string cmd = "settings";
     if (argc > 1) {
         cmd = argv[1];

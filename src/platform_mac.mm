@@ -81,6 +81,7 @@ void dress(SDL_Window* w, float r, float g, float b) {
     n.backgroundColor = [NSColor colorWithSRGBRed:r green:g blue:b alpha:1];
     n.colorSpace = NSColorSpace.sRGBColorSpace;
 }
+static int drawn;
 SDL_Window* openOverlay(int choice) {
     @autoreleasepool {
         NSArray<NSScreen*>* all = NSScreen.screens;
@@ -106,6 +107,8 @@ SDL_Window* openOverlay(int choice) {
             static auto blur = reinterpret_cast<Blur>(dlsym(RTLD_DEFAULT, "CGSSetWindowBackgroundBlurRadius"));
             if (cid && blur) blur(cid(), n.windowNumber, int(S.seeBlur * 0.8f));
         }
+        n.opaque = NO; n.backgroundColor = NSColor.clearColor;
+        n.alphaValue = 0; drawn = 0;
         overlay = w;
         SDL_SyncWindow(w);
         return w;
@@ -123,6 +126,20 @@ void closeOverlay(SDL_Window* w) {
 void focusOverlay(SDL_Window* w) {
     [NSApp activateIgnoringOtherApps:YES];
     [native(w) makeKeyAndOrderFront:nil];
+}
+// One OpenGL context serves both windows, and whether it is see-through is kept in the context, not the window.
+// Without this the player opened over black once the settings had been shown.
+void beforeFrame(SDL_Window* w) {
+    static NSInteger last = -1;
+    NSOpenGLContext* c = NSOpenGLContext.currentContext;
+    if (!c || last == native(w).windowNumber) return;
+    last = native(w).windowNumber;
+    const GLint solid = w != overlay;
+    [c setValues:&solid forParameter:NSOpenGLContextParameterSurfaceOpacity];
+}
+// The window stays invisible until its first picture is ready.
+void afterFrame(SDL_Window* w) {
+    if (w == overlay && native(w).alphaValue < 1 && ++drawn > 1) native(w).alphaValue = 1;
 }
 void setOpaque(SDL_Window*, bool) {}
 std::vector<Snapshot> snapshots() { return {}; } // would need the screen recording permission
@@ -188,6 +205,28 @@ bool reduceMotion() {
     static double asked = -10; static bool on;
     if (now() - asked > 2) { asked = now(); on = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion; }
     return on;
+}
+std::vector<Reading> japanese(const std::string& text) {
+    std::vector<Reading> out;
+    @autoreleasepool {
+        NSString* s = [NSString stringWithUTF8String:text.c_str()];
+        if (!s) return out;
+        CFLocaleRef ja = CFLocaleCreate(nullptr, CFSTR("ja"));
+        CFStringTokenizerRef t = CFStringTokenizerCreate(nullptr, (__bridge CFStringRef)s, CFRangeMake(0, CFIndex(s.length)), kCFStringTokenizerUnitWordBoundary, ja);
+        auto chars = [&](CFIndex units) { return [[s substringToIndex:NSUInteger(units)] lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding] / 4; };
+        while (t && CFStringTokenizerAdvanceToNextToken(t) != kCFStringTokenizerTokenNone) {
+            const CFRange r = CFStringTokenizerGetCurrentTokenRange(t);
+            Reading w{chars(r.location), chars(r.location + r.length), {}};
+            if (CFTypeRef latin = CFStringTokenizerCopyCurrentTokenAttribute(t, kCFStringTokenizerAttributeLatinTranscription)) {
+                w.latin = ((__bridge NSString*)CFStringRef(latin)).UTF8String;
+                CFRelease(latin);
+            }
+            out.push_back(std::move(w));
+        }
+        if (t) CFRelease(t);
+        CFRelease(ja);
+    }
+    return out;
 }
 void trimMemory() { malloc_zone_pressure_relief(nullptr, 0); }
 size_t residentMemory() { // what Activity Monitor calls Memory

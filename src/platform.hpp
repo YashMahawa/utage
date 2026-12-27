@@ -27,6 +27,8 @@ void focusOverlay(SDL_Window* w);
 // Small pictures of what the screens show, taken before the player covers them. Empty where the system does not allow it.
 struct Snapshot { uint32_t display = 0; int w = 0, h = 0; std::vector<uint8_t> px; };
 std::vector<Snapshot> snapshots();
+void beforeFrame(SDL_Window* w);                                                 // with its context current
+void afterFrame(SDL_Window* w);
 void setOpaque(SDL_Window* w, bool solid);                                      // solid: the desktop below need not be drawn
 // ---- global shortcut ----
 enum class Hotkey { Active, Taken, Manual };                                   // Manual: bind the command in the desktop
@@ -55,6 +57,9 @@ inline std::string comboLabel(const std::string& s) {
     return s;
 #endif
 }
+// ---- Japanese ----
+struct Reading { size_t from = 0, to = 0; std::string latin; };                 // a word of the text, in characters, and how it is read
+std::vector<Reading> japanese(const std::string& text);                         // empty where the system has no dictionary
 // ---- life cycle ----
 bool startAtLogin();
 void setStartAtLogin(bool on);

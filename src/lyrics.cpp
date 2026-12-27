@@ -4,6 +4,7 @@
 #include "json.hpp"
 #include "net.hpp"
 #include "settings.hpp"
+#include "platform.hpp"
 #include "util.hpp"
 #include <cstring>
 #include <limits>
@@ -462,11 +463,67 @@ static bool romajiHelper(Lines& lines) {
 #endif
 }
 
+// The system's own dictionary, on Windows and macOS. A word sung in several pieces becomes one that lasts as long.
+static bool romajiSystem(Lines& lines) {
+    size_t read = 0, missed = 0;
+    auto small = [](std::string_view a) { return a == "は" ? "wa" : a == "へ" ? "e" : a == "を" ? "o" : ""; };
+    auto convert = [&](std::string& text, std::vector<Syllable>& words) {
+        std::string whole = text;
+        if (!words.empty()) { whole.clear(); for (auto& w : words) whole += w.text; }
+        const std::u32string u = toU32(whole);
+        if (std::none_of(u.begin(), u.end(), [](char32_t c) { return kana(c) || kanji(c); })) return;
+        const auto found = plat::japanese(whole);
+        if (found.empty()) { missed++; return; }
+        // Every character belongs to one piece; a word goes to the piece it starts in.
+        std::vector<size_t> piece(u.size(), 0);
+        if (!words.empty()) { size_t at = 0; for (size_t i = 0; i < words.size(); i++) for (size_t n = toU32(words[i].text).size(); n && at < u.size(); n--) piece[at++] = i; }
+        std::vector<std::string> out(std::max<size_t>(1, words.size()));
+        std::vector<size_t> last(out.size(), 0);
+        for (size_t i = 0; i < last.size(); i++) last[i] = i;
+        size_t at = 0, before = out.size(); bool twice = false;
+        auto plain = [&](size_t to) { for (; at < to && at < u.size(); at++) { auto& o = out[piece[at]]; const std::string c = toU8(std::u32string(1, u[at] == U'　' ? U' ' : u[at] == U'、' ? U',' : u[at] == U'。' ? U'.' : u[at])); if (!o.empty() && o.back() == ' ' && (c == "," || c == "." || c == " ")) o.pop_back(); o += c; } };
+        for (auto& r : found) {
+            if (r.from < at || r.to > u.size()) continue;
+            const std::u32string_view w(u.data() + r.from, r.to - r.from);
+            const bool ja = std::any_of(w.begin(), w.end(), [](char32_t c) { return kana(c) || kanji(c); });
+            plain(r.from);
+            if (!ja) { plain(r.to); continue; }
+            std::string latin = small(toU8(std::u32string(w)));
+            if (latin.empty()) latin = r.latin;
+            if (latin.empty()) { missed++; plain(r.to); continue; }
+            read++;
+            const size_t p = piece[r.from], q = piece[r.to - 1];
+            // A word cut after a small tsu doubles the next consonant: nazo~tsu, ta is nazotta.
+            const bool joined = twice && before < out.size();
+            if (joined) { latin.insert(0, latin.rfind("ch", 0) == 0 ? "t" : latin.substr(0, 1)); if (auto& o = out[before]; !o.empty() && o.back() == ' ') o.pop_back(); }
+            twice = false;
+            if (latin.size() > 4 && latin.compare(latin.size() - 4, 4, "~tsu") == 0) { latin.resize(latin.size() - 4); twice = true; }
+            before = p;
+            if (!joined && !out[p].empty() && out[p].back() != ' ' && out[p].back() != '(' && out[p].back() != '"') out[p] += ' ';
+            out[p] += latin + ' ';
+            last[p] = std::max(last[p], q);
+            at = r.to;
+        }
+        plain(u.size());
+        if (words.empty()) { text = trim(out[0]); return; }
+        for (size_t i = 0; i < words.size(); i++) if (last[i] > i) { auto& e = words[last[i]]; const bool alone = std::all_of(out.begin() + long(i) + 1, out.begin() + long(last[i]) + 1, [](auto& o) { return o.empty(); }); const double end = alone ? e.time + e.dur : e.time; words[i].dur = std::max(words[i].dur, end - words[i].time); }
+        for (size_t i = 0; i < words.size(); i++) words[i].text = out[i];
+        std::erase_if(words, [](auto& s) { return trim(s.text).empty(); });
+        if (!words.empty()) while (!words.back().text.empty() && words.back().text.back() == ' ') words.back().text.pop_back();
+        text = join(words);
+    };
+    Lines tried = lines;
+    for (auto& l : tried) { convert(l.text, l.words); convert(l.bg, l.bgWords); }
+    if (!read || missed * 5 > read) return false;
+    lines = std::move(tried);
+    return true;
+}
+
 Lines romanised(Lines lines, bool hindi) {
     bool hasKana = false, hasKanji = false;
     for (auto& l : lines) for (char32_t c : toU32(l.text + l.bg)) { hasKana |= kana(c); hasKanji |= kanji(c); }
     if (hasKana || hasKanji) {
-        if (romajiHelper(lines)) return lines;
+        if (romajiHelper(lines) || (hasKana && romajiSystem(lines))) return lines;
         // Kanji readings need a dictionary. The original script is better than a wrong reading.
         if (hasKana && hasKanji) return lines;
     }

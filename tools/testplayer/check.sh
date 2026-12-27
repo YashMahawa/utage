@@ -26,4 +26,5 @@ u --play-pause; sleep 1; u --next; sleep 8; cat player.log
 grep -q pause player.log && grep -q next player.log
 u --hide; sleep 15; shot closed; mem "just closed"; sleep 15; mem released; u --status | grep -q "Blinding Lights"
 u --settings; sleep 20; shot settings
+u --show; sleep 2; shot over-1; sleep 5; shot over-2; sleep 18; shot over-3; u --hide; sleep 12
 u --quit; sleep 12; ! pgrep -x Utage; ! pgrep -f nowplaying.pl

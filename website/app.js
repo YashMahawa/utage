@@ -26,8 +26,8 @@ const looks = document.querySelector(".looks"), names = $(".names button"), firs
 const clips = Object.fromEntries(names.map((b) => {
   const l = b.dataset.l;
   if (l === "encore") return [l, first];
-  const v = first.cloneNode();
-  v.id = ""; v.autoplay = false; v.preload = "none"; v.poster = `assets/${l}.jpg`; v.src = `assets/${l}.mp4`;
+  const v = first.cloneNode(true);
+  v.id = ""; v.autoplay = false; v.preload = "none"; v.poster = `assets/${l}.jpg`; v.querySelectorAll("source").forEach((x) => { x.src = x.getAttribute("src").replace("encore", l); });
   v.setAttribute("aria-label", `The ${b.textContent} look, filmed from the app`);
   v.classList.add("off"); first.after(v);
   return [l, v];
