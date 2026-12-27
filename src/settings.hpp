@@ -24,7 +24,7 @@ struct Settings {
     float lyricSize = 124, lyricWeight = 760, lyricRound = 30, lineGap = 56;
     float lyricAlign = 0;    // singer, left, centre, right
     float anchor = 43, wordTiming = 1, waiting = 36, others = 44;
-    float bounce = 115, glow = 70, exitBlur = 100, scroll = 1, glowOn = 0;
+    float bounce = 115, glow = 100, exitBlur = 100, scroll = 1, glowOn = 0;
     float breakStyle = 1, breakSize = 100, breakMove = 100;
     float romanise = 1, hindi = 1, abjad = 0, skipCredits = 1, offset = 0;
     std::string font;

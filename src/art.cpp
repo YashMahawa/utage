@@ -479,8 +479,8 @@ void ArtStore::searchMore(int req) {
     });
 }
 
-// Animated covers come from an optional helper that prints JSON lines with the
-// local clip path. Without the helper covers simply stay still.
+// Animated covers. The public web page of an album names its moving cover, a short silent
+// clip offered in several sizes. The one that fits the screen is kept with the still covers.
 void ArtStore::setVideo(int req, const std::string& path) {
     if (req != request) return;
     asking = false;
@@ -488,14 +488,14 @@ void ArtStore::setVideo(int req, const std::string& path) {
     present();
 }
 void ArtStore::motion(int req, const std::string& known) {
-#ifdef __linux__
     if (!S.motionCover || info.artist.empty()) return;
     std::error_code ec;
-    if (!known.empty() && fs::exists(known, ec)) return setVideo(req, known);
+    if (!known.empty() && fs::exists(known, ec)) { fs::last_write_time(known, fs::file_time_type::clock::now(), ec); return setVideo(req, known); }
     asking = true;
+#ifdef __linux__ // Caelestia's own lookup, if this is a Caelestia desktop
     net::work([=, this, t = info]() -> MainFn {
         static const bool found = system("command -v caelestia-motion-art >/dev/null 2>&1") == 0;
-        if (!found) return [=, this] { setVideo(req, ""); };
+        if (!found) return [=, this] { motionOnline(req); };
         auto q = [](const std::string& s) { std::string o = "'"; for (char c : s) if (c == '\'') o += "'\\''"; else o += c; return o + "'"; };
         std::string out;
         const std::string cmd = "nice -n 10 caelestia-motion-art --cache-only --title " + q(lyr::searchTitle(t.title)) + " --artist " + q(t.artist) + " --album " + q(t.album) + " 2>/dev/null";
@@ -503,9 +503,123 @@ void ArtStore::motion(int req, const std::string& known) {
         std::string path;
         std::istringstream in(out);
         for (std::string l; std::getline(in, l);) { Json j = Json::parse(l); if (j["status"].str() == "ok") path = j["path"].str(); }
-        return [=, this] { if (req == request && !path.empty()) remember("video", path); setVideo(req, path); };
+        return [=, this] { if (req != request) return; if (path.empty()) return motionOnline(req); remember("video", path); setVideo(req, path); };
     });
 #else
-    (void)req; (void)known;
+    motionOnline(req);
 #endif
+}
+void ArtStore::motionOnline(int req) {
+    if (req != request) return;
+    if (!S.artOnline) return setVideo(req, "");
+    // "None" is remembered for three days; new releases often get theirs later.
+    const Json saved = Json::parse(readFile(cacheDir() / "tracks" / (hex(hash64(key)) + ".json")));
+    if (saved["key"].str() == key && double(time(nullptr)) - saved["still"].num() < 3 * 86400) return setVideo(req, "");
+    auto edition = [](std::string s) { s = lower(trim(s)); for (const char* e : {" - single", " - ep"}) if (s.size() > strlen(e) && s.ends_with(e)) s.resize(s.size() - strlen(e)); return lyr::normalise(s); };
+    const std::string want = lyr::normalise(lyr::searchTitle(info.title)), artist = lyr::normalise(lyr::searchArtist(info.artist)), album = edition(info.album);
+    const double length = info.length;
+    net::get("https://itunes.apple.com/search?entity=song&limit=25&term=" + net::escape(lyr::searchArtist(info.artist) + " " + lyr::searchTitle(info.title)), 6000, [=, this](std::string body) -> MainFn {
+        struct Page { std::string url, album; int score; };
+        std::vector<Page> found;
+        Json reply = Json::parse(body);
+        for (auto& r : reply["results"].items) {
+            // A wrong moving cover is worse than none, so this is as strict as the search for still ones.
+            const auto t = lyr::normalise(lyr::searchTitle(r["trackName"].str())), a = lyr::normalise(r["artistName"].str()), al = edition(r["collectionName"].str());
+            if (t != want || a.empty() || artist.empty() || (a.rfind(artist, 0) && artist.rfind(a, 0) && !contains(a, artist))) continue;
+            const double d = r["trackTimeMillis"].num() / 1000;
+            if (length > 0 && d > 0 && std::fabs(d - length) > 12) continue;
+            const int score = (a == artist ? 5 : 0) + (album.empty() ? 0 : al == album ? 40 : contains(al, album) || contains(album, al) ? 20 : 0);
+            std::string url = r["collectionViewUrl"].str();
+            url = url.substr(0, url.find('?'));
+            if (url.rfind("https://music.apple.com/", 0) || std::any_of(found.begin(), found.end(), [&](auto& f) { return f.url == url; })) continue;
+            found.push_back({url, al, score});
+        }
+        std::stable_sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.score > b.score; });
+        std::vector<std::string> pages;
+        // The player's album decides. Without one, only the first match is trusted.
+        for (auto& f : found) if (pages.size() < 3 && (pages.empty() || f.score >= 20)) pages.push_back(f.url);
+        if (!album.empty() && !found.empty() && found[0].score < 20) pages.clear();
+        const bool answered = !body.empty();
+        return [=, this] {
+            if (req != request) return;
+            if (!pages.empty()) return motionPage(req, pages, 0);
+            if (answered) remember("still", double(time(nullptr)));
+            setVideo(req, "");
+        };
+    });
+}
+void ArtStore::motionPage(int req, std::vector<std::string> pages, size_t i) {
+    if (req != request) return;
+    net::get(pages[i], 9000, [=, this](std::string page) -> MainFn {
+        std::string list;
+        if (const size_t at = page.find("editorial-video--cover"); at != page.npos) {
+            const size_t open = page.rfind('<', at), close = page.find('>', at), src = page.find(" src=\"", open);
+            if (open != page.npos && close != page.npos && src < close) list = page.substr(src + 6, page.find('"', src + 6) - src - 6);
+        }
+        if (list.rfind("https://", 0)) list.clear();
+        const bool answered = !page.empty();
+        return [=, this] {
+            if (req != request) return;
+            if (!list.empty()) return motionClip(req, list);
+            if (i + 1 < pages.size()) return motionPage(req, pages, i + 1);
+            if (answered) remember("still", double(time(nullptr)));
+            setVideo(req, "");
+        };
+    }, {"User-Agent: Mozilla/5.0 (compatible; Utage)"});
+}
+static std::string besides(const std::string& base, const std::string& u) {
+    if (!u.rfind("https://", 0)) return u;
+    if (!u.empty() && u[0] == '/') return base.substr(0, base.find('/', 8)) + u;
+    return base.substr(0, base.rfind('/') + 1) + u;
+}
+void ArtStore::motionClip(int req, const std::string& list) {
+    if (!largest) largest = std::max(1, atoi(readFile(screenFile()).c_str()));
+    const int need = std::max(480, int(float(largest) * S.coverSize / 100));
+    net::get(list, 6000, [=, this](std::string body) -> MainFn {
+        // The smallest size that stays sharp; among equals the best quality that is not wasteful.
+        struct { int side = 0; double rate = 0; std::string url; } best;
+        std::istringstream in(body);
+        for (std::string l, u; std::getline(in, l);) {
+            if (l.rfind("#EXT-X-STREAM-INF:", 0) || !std::getline(in, u)) continue;
+            bool fits = contains(l, "avc1");
+#ifdef __APPLE__
+            fits = fits || contains(l, "hvc1"); // every Mac decodes it, and only it comes larger than 1080
+#endif
+            const size_t r = l.find("RESOLUTION="), b = l.find(",BANDWIDTH=");
+            int w = 0, h = 0;
+            if (!fits || r == l.npos || sscanf(l.c_str() + r, "RESOLUTION=%dx%d", &w, &h) != 2 || w != h) continue;
+            const double rate = b == l.npos ? 0 : atof(l.c_str() + b + 11);
+            if (rate > 9e6) continue;
+            const bool better = !best.side || (best.side < need * 0.9 ? w > best.side || (w == best.side && rate > best.rate) : w >= need * 0.9 && (w < best.side || (w == best.side && rate > best.rate)));
+            if (better) best = {w, rate, besides(list, trim(u))};
+        }
+        const std::string url = best.url;
+        return [=, this] {
+            if (req != request) return;
+            if (url.empty()) return setVideo(req, "");
+            const fs::path to = cacheDir() / "art" / (hex(hash64(url)) + ".mp4");
+            auto use = [=, this] { if (req != request) return; remember("video", to.string()); setVideo(req, to.string()); };
+            if (std::error_code ec; fs::exists(to, ec)) return use();
+            net::get(url, 6000, [=, this](std::string body) -> MainFn {
+                // The pieces are ranges of one file, so the whole file is the clip.
+                std::string file; bool single = true;
+                std::istringstream in(body);
+                for (std::string l; std::getline(in, l);) {
+                    l = trim(l);
+                    std::string f = l;
+                    if (!l.rfind("#EXT-X-MAP:", 0)) { const size_t a = l.find("URI=\""); f = a == l.npos ? "" : l.substr(a + 5, l.find('"', a + 5) - a - 5); }
+                    else if (l.empty() || l[0] == '#') continue;
+                    if (file.empty()) file = f; else if (f != file) single = false;
+                }
+                if (file.empty() || !single) return [=, this] { setVideo(req, ""); };
+                return [=, this] {
+                    if (req != request) return;
+                    net::get(besides(url, file), 40000, [=, this](std::string clip) -> MainFn {
+                        const bool ok = clip.size() > 1000 && writeFile(to, clip);
+                        return [=, this] { if (ok) use(); else setVideo(req, ""); };
+                    });
+                };
+            });
+        };
+    });
 }

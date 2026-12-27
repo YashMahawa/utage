@@ -55,6 +55,9 @@ private:
     void search(int req);
     void searchMore(int req);
     void motion(int req, const std::string& known);
+    void motionOnline(int req);
+    void motionPage(int req, std::vector<std::string> pages, size_t i);
+    void motionClip(int req, const std::string& list);
     void decode(int req);
 };
 

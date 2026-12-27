@@ -427,7 +427,7 @@ void LyricView::drawBlock(Block& b, const Box& box, const Style& st, float x, fl
         };
         auto shine = [&](const Cluster& c) { // comes with the light, then fades once the voice moves on
             const float gone = float(std::max(0.0, w.stable - c.t1));
-            return front((c.t0 + std::min(c.t1, c.t0 + 0.2)) / 2) * std::exp(-gone * gone / 0.36f);
+            return front((c.t0 + std::min(c.t1, c.t0 + 0.2)) / 2) * std::exp(-gone * gone);
         };
         const float grow = Clock::reduce || !w.stretched ? 0 : 0.02f * reach * activity * bounce;
         if (blur > 0.01f) { // sung lines dissolve between pre-blurred copies

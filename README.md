@@ -119,7 +119,7 @@ Measured in December 2026 on one machine or virtual machine each. While it waits
 
 ## Privacy
 
-There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and Apple's and Deezer's search for covers. Results are kept in a cache folder on your computer. Both kinds of lookup can be switched off in **Sources**.
+There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and Apple's and Deezer's search for covers. Moving covers come from the album's public Apple Music page. Results are kept in a cache folder on your computer. Both kinds of lookup can be switched off in **Sources**.
 
 ## Known limits
 
@@ -127,6 +127,7 @@ There is no account, no tracking and no server of ours. To find lyrics and cover
 - Windows and macOS: new in 0.1.0 and tested mostly on virtual machines. Please [report](https://github.com/YashMahawa/utage/issues) what looks wrong on yours.
 - Japanese is spelled in Latin letters with the system's own dictionary: always on a Mac, on Windows when Japanese is among your languages (not tested yet). On Linux Japanese lyrics stay in Japanese.
 - macOS shows one player at a time, the one in Control Center.
+- Moving covers exist only for albums that have one on Apple Music. Windows N editions show the still cover, unless Microsoft's Media Feature Pack is installed.
 - Lyrics come from other people's services. Some songs have none, or only line-by-line timing.
 - Romanised text is worked out by rules, so a word can come out differently from how a singer would write it.
 

@@ -162,10 +162,10 @@ bool settingApplies(const Setting& s) {
 static std::vector<Preset>& designs() {
     static std::vector<Preset> p{
         {"Encore", "Bold type and fast colour", {}},
-        {"Signature", "Glass player beside the words", {{"break_style", 2}, {"lyric_size", 118}, {"lyric_weight", 520}, {"others", 32}, {"glow", 85}}},
-        {"Stage", "Only the words, large and centred", {{"break_style", 5}, {"layout", 1}, {"lyric_size", 138}, {"lyric_weight", 600}, {"lyric_align", 2}, {"anchor", 45}, {"glow", 75}, {"vignette", 48}, {"saturation", 175}, {"opening", 3}}},
+        {"Signature", "Glass player beside the words", {{"break_style", 2}, {"lyric_size", 118}, {"lyric_weight", 520}, {"others", 32}, {"glow", 100}}},
+        {"Stage", "Only the words, large and centred", {{"break_style", 5}, {"layout", 1}, {"lyric_size", 138}, {"lyric_weight", 600}, {"lyric_align", 2}, {"anchor", 45}, {"glow", 90}, {"vignette", 48}, {"saturation", 175}, {"opening", 3}}},
         {"Vinyl", "A spinning record and open space", {{"record", 1}, {"cover_size", 108}, {"box", 3}, {"lyric_size", 116}, {"lyric_weight", 500}, {"others", 34}, {"flow", 70}, {"saturation", 185}, {"brightness", 88}, {"vignette", 45}, {"break_style", 3}, {"opening", 5}}},
-        {"Night", "Deep colour, words lit like neon", {{"brightness", 46}, {"flow", 50}, {"saturation", 235}, {"vignette", 62}, {"glow", 80}, {"glow_on", 1}, {"lyric_size", 118}, {"lyric_weight", 330}, {"others", 30}, {"waiting", 28}, {"bounce", 60}, {"tint", 4}, {"rim", 90}, {"bar_glow", 100}, {"break_style", 4}, {"opening", 4}}},
+        {"Night", "Deep colour, words lit like neon", {{"brightness", 46}, {"flow", 50}, {"saturation", 235}, {"vignette", 62}, {"glow", 90}, {"glow_on", 1}, {"lyric_size", 118}, {"lyric_weight", 330}, {"others", 30}, {"waiting", 28}, {"bounce", 60}, {"tint", 4}, {"rim", 90}, {"bar_glow", 100}, {"break_style", 4}, {"opening", 4}}},
     };
     return p;
 }
@@ -173,7 +173,7 @@ const std::vector<Preset>& presets() { return designs(); }
 
 // Encore is what a fresh start looks like. The other designs begin from a calmer base.
 static float presetValue(const Preset& p, const Setting& s) {
-    static const std::map<std::string, float> calm{{"lyric_weight", 400}, {"lyric_size", 100}, {"bounce", 100}, {"glow", 75}, {"flow", 100}, {"saturation", 155}, {"bar_style", 0}, {"scroll", 0}};
+    static const std::map<std::string, float> calm{{"lyric_weight", 400}, {"lyric_size", 100}, {"bounce", 100}, {"glow", 90}, {"flow", 100}, {"saturation", 155}, {"bar_style", 0}, {"scroll", 0}};
     if (auto it = p.values.find(s.key); it != p.values.end()) return it->second;
     if (!p.own && &p != &presets().front()) if (auto it = calm.find(s.key); it != calm.end()) return it->second;
     return s.def;
