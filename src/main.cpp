@@ -402,14 +402,14 @@ int main(int argc, char** argv) {
     shell.hotkey();
     updates::start();
     run(cmd);
-    bool drew = false, renew = false;
+    bool drew = false, renew = false, reopen = false;
     const double started = now();
     while (!shell.quit) {
         drain();
         if (shell.quit) break;
         lyricTick(app.lyrics); app.art.tick(); app.tick(); plat::pumpHotkeys(); updates::tick();
         const bool away = !shell.window && !shell.overlay && now() - std::max(shell.hiddenAt, started) > 600;
-        if (updates::wanted() || (updates::ready() && S.autoUpdate > 0.5f && away)) { renew = true; break; }
+        if (updates::wanted() || (updates::ready() && S.autoUpdate > 0.5f && away)) { renew = true; reopen = shell.window != nullptr; break; }
         if (app.settingsDirty && now() - app.settingsAt > 0.5) { app.settingsDirty = false; saveSettings(); app.saveTiming(); }
         if (!video) {
             std::unique_lock g(queueLock);
@@ -452,6 +452,6 @@ int main(int argc, char** argv) {
     net::stop();
     shell.stop();
     if (video) SDL_Quit();
-    if (renew && !updates::install(updates::wanted())) plat::freshBackground();
+    if (renew && !updates::install(reopen)) plat::freshBackground();
     return 0;
 }
