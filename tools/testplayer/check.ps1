@@ -15,10 +15,21 @@ function shot($n) {
   $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($i)
   $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$PWD\shots\$n.png"); $g.Dispose(); $i.Dispose()
 }
-function mem($n) { "$n`: {0:n1} MB private" -f ((Get-Process Utage | Select-Object -First 1).PrivateMemorySize64 / 1MB) }
+function alive($n) {
+  if (-not $app.HasExited) { return }
+  "after $n it had ended with code 0x{0:X8}" -f $app.ExitCode
+  Start-Sleep 3
+  $e = Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000} -MaxEvents 1 -ErrorAction SilentlyContinue; $e.Message
+  if ($e.Message -match 'offset: 0x([0-9a-f]+)') {
+    $sym = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio","$env:ProgramFiles\LLVM" -Recurse -Filter llvm-symbolizer.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($sym) { & $sym.FullName --obj=build\Release\Utage.exe --relative-address "0x$($Matches[1])" }
+  }
+  throw "Utage ended by itself"
+}
+function mem($n) { alive $n; "$n`: {0:n1} MB private" -f ((Get-Process Utage | Select-Object -First 1).PrivateMemorySize64 / 1MB) }
 New-Item -ItemType Directory -Force "$env:APPDATA\Utage" | Out-Null; '{"keep_ready":5}' | Set-Content "$env:APPDATA\Utage\settings.json"
 Start-Process .\build\Release\utage-testplayer.exe -ArgumentList "$PWD\packaging\icon\png\512.png", "$PWD\player.log"
-Start-Process $u '--background'; Start-Sleep 5
+$app = Start-Process $u '--background' -PassThru; $null = $app.Handle; Start-Sleep 5
 mem 'waiting'
 $p = Get-Process Utage; $c = $p.TotalProcessorTime.TotalMilliseconds; Start-Sleep 5; $p.Refresh(); "processor while waiting: {0:n1} ms in 5 s" -f ($p.TotalProcessorTime.TotalMilliseconds - $c)
 shot 'desktop'

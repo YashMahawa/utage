@@ -84,7 +84,7 @@ if(WIN32)
   target_compile_definitions(utage PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00 NOMINMAX WIN32_LEAN_AND_MEAN _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS _SILENCE_ALL_CXX20_DEPRECATION_WARNINGS)
   target_link_libraries(utage PRIVATE icu dwrite dwmapi shell32 ole32 oleaut32 uuid user32 gdi32 advapi32 runtimeobject windowsapp propsys)
   set_target_properties(utage PROPERTIES WIN32_EXECUTABLE ON OUTPUT_NAME Utage)
-  target_link_options(utage PRIVATE /MANIFEST:NO /OPT:REF /OPT:ICF)
+  target_link_options(utage PRIVATE /MANIFEST:NO /DEBUG /OPT:REF /OPT:ICF) # the symbols stay beside the build, for crash reports
 endif()
 
 if(UNIX) # frame-by-frame renderer for films and screenshots; not installed
