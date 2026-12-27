@@ -107,7 +107,7 @@ struct Shell {
     void show() {
         if (showing) return;
         if (!startVideo()) return;
-        if (!overlay) { look(); overlay = plat::openOverlay(int(S.screen)); fresh = 2; }
+        if (!overlay) { look(); overlay = plat::openOverlay(int(S.screen)); fresh = 6; }
         if (!overlay || !startGl(overlay)) { SDL_Log("overlay: %s", SDL_GetError()); if (overlay) plat::closeOverlay(overlay); overlay = nullptr; return; }
         SDL_GL_SetSwapInterval(1);
         if (!scene) { scene = std::make_unique<Scene>(*gfx, *text, false); scene->exit = [this] { hide(); }; scene->settings = [this] { hide(); openWindow(); }; }
@@ -207,7 +207,7 @@ struct Shell {
         SDL_GL_SwapWindow(w);
         plat::afterFrame(w);
         // The first pictures prepare the graphics and can take longer than the opening itself, which must still be seen.
-        if (w == overlay && showing && fresh) { fresh--; Clock::t = now(); lastFrame = 0; scene->reopen(); }
+        if (w == overlay && showing && fresh) { fresh--; if (now() - start > 0.05) { Clock::t = now(); lastFrame = 0; scene->reopen(); } }
         trace[traceAt] = {start, at, spent, now() - start - spent, w == overlay ? double(scene->lyricOffset()) : 0}; traceAt = (traceAt + 1) % trace.size();
         if (++frames, start - fpsAt >= 1) { fps = frames / (start - fpsAt); frames = 0; fpsAt = start; }
         if (overlay && !showing && scene->closed()) {
