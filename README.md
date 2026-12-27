@@ -127,13 +127,17 @@ Each one is a starting point. Change the typeface, size, glow, glass, background
 
 ## What it uses
 
-| | Program, plus a 4 MB font | Memory while it waits |
+| | Waiting for the shortcut | Player open, moving cover |
 |---|---|---|
-| Windows | 5.7 MB | 11 MB private |
-| macOS | 5 MB for each kind of Mac | 17 MB, plus 4 MB for the part that reads Now Playing |
-| Linux | 1.7 MB, using the libraries your system has | 10 MB (PSS) |
+| **Windows** 11, virtual machine | 11 MB private | 87 MB |
+| **macOS**, Mac mini | 17 MB, plus the small helper that reads Now Playing | not measured yet |
+| **Linux**, laptop with Intel graphics | 8 MB | 95 MB, plus 51 MB of graphics memory |
 
-Measured in December 2026 on one machine or virtual machine each. While it waits it uses no measurable processor time. With the player open it needs more, mostly for the cover and the graphics driver, and gives it back a while after you close it.
+With the player open at 60 frames a second and 1080p, the Linux laptop used 13% of one processor core (it has eight) and 7% of its built-in graphics. While it waits, Utage uses no measurable processor or graphics time on Linux and macOS.
+
+**Why Linux looks higher in a system monitor.** Many monitors show 170 MB or more there. That number also counts files shared with other programs, above all the Mesa graphics driver, which runs inside each app that draws. The table shows Utage's fair share instead (PSS). Built-in graphics have no memory of their own, so pictures, letters and the screen's buffers sit in normal memory too; those are the 51 MB. The settings window with its live preview takes more than the player. About half a minute after you close everything, all of it is given back.
+
+Measured in December 2026 on one machine each. The Windows, macOS and Linux figures come from each system's own counters, so compare them loosely.
 
 ## Privacy
 
