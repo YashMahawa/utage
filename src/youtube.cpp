@@ -190,7 +190,8 @@ static void inspect(const std::string& id, std::function<void(Video)> done) {
     client.set("clientName", std::string("ANDROID")); client.set("clientVersion", std::string("20.10.38")); client.set("androidSdkVersion", 30.0); client.set("hl", std::string("en"));
     context.set("client", client); body.set("context", context); body.set("videoId", id);
     ask("player", body.dump(), "playabilityStatus", [=](std::string b) -> MainFn {
-        return [=, t = captionUrls(listed(b))] {
+        return [=, t = captionUrls(listed(b)), replied = Json::parse(b).has("playabilityStatus")] {
+            both->v.answered = replied;
             if (!t.urls.empty()) return fetch(t);
             net::work([=]() -> MainFn {
                 Tracks found;
@@ -209,17 +210,29 @@ void look(const TrackInfo& t, std::function<void(Video)> done) {
     context.set("client", client); body.set("context", context); body.set("query", squash(t.title + " " + (contains(lower(t.title), lower(t.artist)) ? "" : t.artist)));
     ask("search", body.dump(), "contents", [=](std::string b) -> MainFn {
         const std::string id = pick(b, t);
-        return [=] { if (id.empty()) done({}); else inspect(id, done); };
+        return [=, replied = !b.empty()] { if (id.empty()) { Video none; none.answered = replied; done(none); } else inspect(id, done); };
     });
 }
 
 // ---- lining up --------------------------------------------------------------
 namespace {
 struct Word { std::string text; double at; size_t line; };
+bool unspaced(char32_t c) { return (c >= 0x3041 && c <= 0x30ff) || (c >= 0x3400 && c <= 0x9fff) || (c >= 0xf900 && c <= 0xfaff); }
+bool unspaced(const std::string& s) { for (size_t i = 0; i < s.size();) if (unspaced(nextCode(s, i))) return true; return false; }
+bool unspaced(const Lines& l) { return size_t(std::count_if(l.begin(), l.end(), [](auto& x) { return unspaced(x.text); })) * 3 > l.size(); }
 std::vector<Word> wordsOf(const Lines& lines) {
     std::vector<Word> out;
     for (size_t i = 0; i < lines.size(); i++) {
         auto& l = lines[i];
+        if (unspaced(l.text)) { // Japanese and Chinese are not written in words: each sign counts
+            auto signs = [&](const std::string& text, double at, double dur) {
+                std::vector<std::string> w;
+                for (size_t k = 0; k < text.size();) { const size_t from = k; const char32_t c = nextCode(text, k); if (unspaced(c) || (c < 128 && isalnum(int(c)))) w.push_back(lower(text.substr(from, k - from))); }
+                for (size_t k = 0; k < w.size(); k++) out.push_back({w[k], at + dur * double(k) / double(w.size()), i});
+            };
+            if (l.words.empty()) signs(l.text, l.time, l.dur > 0 ? l.dur : 3); else for (auto& x : l.words) signs(x.text, x.time, x.dur);
+            continue;
+        }
         std::vector<std::string> w; std::istringstream in(lyr::normalise(l.text));
         for (std::string s; in >> s;) w.push_back(s);
         const double dur = std::min(l.dur > 0 ? l.dur : 3.0, 0.6 * double(w.size()));
@@ -292,6 +305,51 @@ bool byCaptions(Lines& lines, const Lines& captions) {
     }
     return true;
 }
+// How far each line is from where the captions hear it, for the lines that are recognised.
+std::vector<double> gaps(const Lines& lines, const Lines& captions) {
+    const bool signs = unspaced(lines) && unspaced(captions);
+    auto spell = [&](const Lines& l) { if (signs) return wordsOf(l); auto w = wordsOf(lyr::romanised(l, true)); for (auto& x : w) x.text = lyr::bones(x.text); return w; };
+    const auto a = spell(lines), b = spell(captions);
+    if (a.empty() || b.empty() || a.size() > 3000 || b.size() > 3000) return {};
+    const size_t w = b.size() + 1;
+    std::vector<uint16_t> best((a.size() + 1) * w);
+    for (size_t i = a.size(); i--;) for (size_t j = b.size(); j--;)
+        best[i * w + j] = a[i].text == b[j].text ? uint16_t(best[(i + 1) * w + j + 1] + 1) : std::max(best[(i + 1) * w + j], best[i * w + j + 1]);
+    std::vector<std::vector<double>> off(lines.size()); std::vector<size_t> count(lines.size());
+    for (auto& x : a) count[x.line]++;
+    for (size_t i = 0, j = 0; i < a.size() && j < b.size();)
+        if (a[i].text == b[j].text) { off[a[i].line].push_back(b[j].at - a[i].at); i++; j++; }
+        else if (best[(i + 1) * w + j] >= best[i * w + j + 1]) i++; else j++;
+    std::vector<double> out;
+    for (size_t i = 0; i < lines.size(); i++) if (off[i].size() >= 2 && off[i].size() * 2 >= count[i]) out.push_back(middle(off[i]));
+    return out;
+}
+// A video that is cut differently moves whole verses by the same amount, or everything at one speed. Captions that
+// heard wrongly scatter.
+bool orderly(const std::vector<double>& by) {
+    if (by.size() < 6) return false;
+    std::vector<double> slopes;
+    for (size_t i = 0; i < by.size(); i++) for (size_t k = i + 1; k < by.size(); k++) slopes.push_back((by[k] - by[i]) / double(k - i));
+    auto tidy = [&](double slope) {
+        size_t in = 0, runs = 0;
+        for (size_t i = 0; i < by.size();) {
+            std::vector<double> run{by[i]}; size_t e = i + 1;
+            while (e < by.size() && std::fabs(by[e] - slope * double(e - i) - middle(run)) < 1) { run.push_back(by[e] - slope * double(e - i)); e++; }
+            if (run.size() >= 4) { in += run.size(); runs++; }
+            i = e;
+        }
+        return in * 10 >= by.size() * 8 && runs <= 5;
+    };
+    return tidy(0) || tidy(middle(slopes));
+}
+struct Miss { size_t known = 0; double by = 0, far = 0; }; // the middle distance, and the share of lines that are far away
+Miss missed(const Lines& lines, const Lines& captions) {
+    Miss m; auto g = gaps(lines, captions); m.known = g.size();
+    if (g.empty()) return m;
+    for (auto& d : g) { d = std::fabs(d); m.far += d > 1.2; }
+    m.far /= double(g.size()); m.by = middle(g);
+    return m;
+}
 // How much of what is heard has a line on screen while it is sung.
 double covered(const Lines& lines, const Lines& captions) {
     size_t all = 0, hit = 0;
@@ -304,7 +362,8 @@ double covered(const Lines& lines, const Lines& captions) {
 // A remix plays the parts of a song in its own order, and some of them twice. Each stretch of the captions looks for
 // the lines it sounds like, wherever they stand in the song, and brings them along at its own speed.
 bool byPieces(Lines& lines, const Lines& captions) {
-    auto spell = [](const Lines& l) { auto w = wordsOf(lyr::romanised(l, true)); for (auto& x : w) x.text = lyr::bones(x.text); return w; };
+    const bool signs = unspaced(lines) && unspaced(captions);
+    auto spell = [&](const Lines& l) { if (signs) return wordsOf(l); auto w = wordsOf(lyr::romanised(l, true)); for (auto& x : w) x.text = lyr::bones(x.text); return w; };
     const auto a = spell(lines), b = spell(captions);
     if (a.size() < 24 || b.size() < 24 || a.size() > 1500 || b.size() > 1500) return false;
     Lines out;
@@ -410,6 +469,30 @@ bool align(Lines& lines, double length, const Video& v, double videoLength, cons
     if (moved.size() * 3 < lines.size()) return false;
     for (size_t i = 0; i + 1 < moved.size(); i++) if (moved[i].words.empty() && moved[i].dur > 0) moved[i].dur = std::min(moved[i].dur, std::max(0.2, moved[i + 1].time - moved[i].time));
     lines = std::move(moved);
+    return true;
+}
+bool correct(Lines& lines, double length, const Video& v, double videoLength) {
+    if (!v.own || v.captions.empty() || lines.size() < 6) return false;
+    const Lines& heard = v.captions[0];
+    const size_t enough = std::max<size_t>(6, std::min(lines.size(), heard.size()) / 3);
+    const Miss was = missed(lines, heard); const double had = covered(lines, heard);
+    const bool off = was.known >= enough && (was.by > 1.2 || was.far > 0.35), scattered = was.known < enough && had < 0.6;
+    if (!off && !scattered) return false;
+    Lines best; double top = 0;
+    auto weigh = [&](Lines& l, size_t need) {
+        std::erase_if(l, [&](auto& x) { return x.time < -0.6 || x.time > videoLength; });
+        for (auto& x : l) if (x.time < 0) move(x, -x.time);
+        if (l.size() < 6) return;
+        const Miss is = missed(l, heard);
+        // Captions mishear. Whatever is not plainly better stays as it was.
+        if (is.known < std::max(enough, need) || is.by > 0.7 || is.far > 0.15 || is.far > was.far * 0.5 || covered(l, heard) < had - 0.03) return;
+        if (const double score = double(is.known) * (1 - is.far); score > top * 1.05) { top = score; best = l; }
+    };
+    if (off && orderly(gaps(lines, heard))) if (Lines l = lines; align(l, length, v, videoLength, "")) weigh(l, l.size() < lines.size() * 9 / 10 ? l.size() * 2 / 3 : 0);
+    if (Lines l = lines; byPieces(l, heard)) weigh(l, l.size() / 2);
+    if (best.empty()) return false;
+    for (size_t i = 0; i + 1 < best.size(); i++) if (best[i].words.empty() && best[i].dur > 0) best[i].dur = std::min(best[i].dur, std::max(0.2, best[i + 1].time - best[i].time));
+    lines = std::move(best);
     return true;
 }
 }

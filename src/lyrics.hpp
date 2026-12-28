@@ -68,7 +68,7 @@ public:
 
 private:
     TrackInfo info, album;             // as the player names it, and as the catalogue does once it is recognised
-    bool recognised = false, timed = false, watching = false;
+    bool recognised = false, timed = false, watching = false, checked = false; // checked: compared with the video's captions, now or before
     bool asked = false, plain = false, led = false; // led: asked under the first artist alone; the services were asked at all; asked under the player's own name after the catalogue's
     std::string titled;                // the title untouched: its brackets tell where the song's name ends
     TrackInfo named() const { TrackInfo t = info; t.title = titled; return t; }
@@ -84,7 +84,7 @@ private:
     void begin();                      // a new search, by the song's own name when the title is a video's
     void unanswered(int req);          // every service has replied: try harder if nothing fits
     void recognise(int req, size_t round);
-    void watchVideo(int req);          // follow the cuts of a music video
+    void watchVideo(int req, bool fits = false); // follow the cuts of a music video; fits: only make sure
     void reconsider();
     bool drifted(const LyricSource& s) const;
     void show(const LyricSource& s);
@@ -98,3 +98,4 @@ private:
 };
 void lyricTick(LyricStore& s);         // lets the grace period expire
 void tuneReport(int n, char** files);
+void captionReport(const char* title, const char* artist, double length, const char* file);

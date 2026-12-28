@@ -24,7 +24,7 @@ void runOnMain(std::function<void()> fn) {
     queueWake.notify_one();
     if (video) { SDL_Event e{}; e.type = wakeEvent; SDL_PushEvent(&e); plat::wakeEvents(); }
 }
-static void drain() {
+void drain() {
     std::vector<std::function<void()>> todo;
     { std::lock_guard g(queueLock); todo.swap(queue); }
     for (auto& f : todo) f();
@@ -358,6 +358,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc >= 3 && std::string_view(argv[1]) == "--tune") { tuneReport(argc - 2, argv + 2); return 0; } // saved lyrics: is anything moved, and does damage get repaired
+    if (argc >= 6 && std::string_view(argv[1]) == "--captions") { loadSettings(); captionReport(argv[2], argv[3], atof(argv[4]), argv[5]); net::stop(); return 0; }
     if (argc >= 5 && std::string_view(argv[1]) == "--lyrics") { // the whole search for one song: "title" "artist" seconds ["album"]
         loadSettings(); if (argc < 7) S.romanise = 0; // a seventh word keeps the spelling settings
         TrackInfo t; t.title = argv[2]; t.artist = argv[3]; t.length = atof(argv[4]); if (argc > 5) t.album = argv[5];
