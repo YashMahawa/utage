@@ -486,7 +486,7 @@ void ArtStore::fetchCover(int req, const std::string& wanted) {
     });
 }
 // YouTube Music knows songs from every country, also those no shop sells. Its reply is read as strictly as the others.
-struct Wide { std::string url, line; int score = 0; };
+struct Wide { std::string url, line; int score = 0; TrackInfo song; };
 static Wide widest(const match::Reading& want, const std::string& body, int size) {
     Wide best;
     const Json reply = Json::parse(body);
@@ -509,7 +509,7 @@ static Wide widest(const match::Reading& want, const std::string& body, int size
                 for (auto& t : row["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"].items) url = t["url"].str();
                 const size_t cut = url.rfind("=w"); // the size is part of the address
                 if (score <= best.score || cut == url.npos || url.rfind("https://", 0)) continue;
-                best = {url.substr(0, cut) + "=w" + std::to_string(size) + "-h" + std::to_string(size) + "-l90-rj", cells[0] + " / " + about[0] + " / " + album, score};
+                best = {url.substr(0, cut) + "=w" + std::to_string(size) + "-h" + std::to_string(size) + "-l90-rj", cells[0] + " / " + about[0] + " / " + album, score, {cells[0], about[0], album, "", length}};
             }
     return best;
 }
@@ -518,6 +518,10 @@ static std::string wideQuestion(const match::Reading& want) {
     client.set("clientName", std::string("WEB_REMIX")); client.set("clientVersion", std::string("1.20261201.01.00")); client.set("hl", std::string("en"));
     context.set("client", client); ask.set("context", context); ask.set("query", want.plainest); ask.set("params", std::string("EgWKAQIIAWoKEAkQBRAKEAMQBA==")); // songs only
     return ask.dump();
+}
+void knownWidely(const TrackInfo& t, std::function<MainFn(TrackInfo)> done) {
+    const match::Reading want = match::read(t);
+    net::post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", wideQuestion(want), 8000, [=](std::string body) -> MainFn { return done(widest(want, body, 1200).song); });
 }
 void ArtStore::searchWide(int req) {
     if (req != request) return;

@@ -26,12 +26,12 @@ std::string idOf(const std::string& url) {
 // ---- which video ------------------------------------------------------------
 static std::string pick(const std::string& body, const TrackInfo& t) {
     const Json reply = Json::parse(body);
-    const std::string want = lyr::normalise(lyr::searchTitle(t.title));
+    const std::string want = lyr::normalise(lyr::searchTitle(match::untagged(t.title)));
     std::string best; int top = 0;
     for (auto& section : reply["contents"]["twoColumnSearchResultsRenderer"]["primaryContents"]["sectionListRenderer"]["contents"].items)
         for (auto& row : section["itemSectionRenderer"]["contents"].items) {
             const Json& v = row["videoRenderer"];
-            const std::string id = v["videoId"].str(), title = lyr::normalise(lyr::searchTitle(v["title"]["runs"].at(0)["text"].str()));
+            const std::string id = v["videoId"].str(), title = lyr::normalise(lyr::searchTitle(match::untagged(v["title"]["runs"].at(0)["text"].str())));
             double length = 0;
             for (char c : v["lengthText"]["simpleText"].str() + ":") { static int part; if (c == ':') { length = length * 60 + part; part = 0; } else if (isdigit((unsigned char)c)) part = part * 10 + (c - '0'); }
             // The length names the exact upload: the same song is there many times.
@@ -366,7 +366,8 @@ bool byPieces(Lines& lines, const Lines& captions) {
     auto spell = [&](const Lines& l) { if (signs) return wordsOf(l); auto w = wordsOf(lyr::romanised(l, true)); for (auto& x : w) x.text = lyr::bones(x.text); return w; };
     const auto a = spell(lines), b = spell(captions);
     if (a.size() < 24 || b.size() < 24 || a.size() > 1500 || b.size() > 1500) return false;
-    Lines out;
+    struct Piece { size_t first, last; double k, start; };
+    std::vector<Piece> pieces;
     std::function<void(size_t, size_t)> find = [&](size_t from, size_t to) {
         if (to - from < 10) return;
         const size_t w = to - from + 1;
@@ -396,15 +397,29 @@ bool byPieces(Lines& lines, const Lines& captions) {
             std::map<size_t, size_t> count; for (auto& x : a) count[x.line]++;
             std::map<size_t, size_t> hit; for (auto& [x, y] : pairs) hit[a[x].line]++;
             const size_t first = a[pairs.front().first].line, last = a[pairs.back().first].line;
-            for (size_t l = first; l <= last; l++) {
-                if ((l == first || l == last) && hit[l] * 3 < count[l]) continue; // the piece only brushes it
-                LyricLine line = lines[l]; stretch(line, k, start); out.push_back(line);
-            }
+            const size_t lead = hit[first] * 3 < count[first], tail = hit[last] * 3 < count[last]; // the piece only brushes it
+            if (first + lead + tail <= last) pieces.push_back({first + lead, last - tail, k, start});
         }
         const size_t lo = pairs.front().second, hi = pairs.back().second;
         find(from, lo); find(hi + 1, to);
     };
     find(0, b.size());
+    std::sort(pieces.begin(), pieces.end(), [&](auto& x, auto& y) { return lines[x.first].time * x.k + x.start < lines[y.first].time * y.k + y.start; });
+    // The lines around a piece were misheard, or are sung too freely to be recognised. They belong to it as long as
+    // somebody is heard while they would be sung.
+    auto begins = [&](const Piece& p, size_t l) { return lines[l].time * p.k + p.start; };
+    auto sung = [&](const Piece& p, size_t l) { const double t = begins(p, l); return std::any_of(b.begin(), b.end(), [&](auto& w) { return w.at > t - 0.7 && w.at < t + std::clamp(lines[l].dur * p.k, 1.0, 6.0) + 0.7; }); };
+    for (size_t i = 0; i < pieces.size(); i++) {
+        auto& p = pieces[i];
+        const double from = i ? begins(pieces[i - 1], pieces[i - 1].last) + 1 : -0.6, to = i + 1 < pieces.size() ? begins(pieces[i + 1], pieces[i + 1].first) - 1 : 1e9;
+        size_t heardLines = 0, best = p.first;
+        for (size_t l = p.first, n = 1; l-- > 0 && begins(p, l) >= from; n++) { heardLines += sung(p, l); if (sung(p, l) && heardLines * 2 >= n) best = l; }
+        p.first = best; best = p.last; heardLines = 0;
+        for (size_t l = p.last + 1, n = 1; l < lines.size() && begins(p, l) <= to; l++, n++) { heardLines += sung(p, l); if (sung(p, l) && heardLines * 2 >= n) best = l; }
+        p.last = best;
+    }
+    Lines out;
+    for (auto& p : pieces) for (size_t l = p.first; l <= p.last; l++) { LyricLine line = lines[l]; stretch(line, p.k, p.start); out.push_back(line); }
     if (out.size() < 8) return false;
     std::stable_sort(out.begin(), out.end(), [](auto& x, auto& y) { return x.time < y.time; });
     lines = std::move(out);

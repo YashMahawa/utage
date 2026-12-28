@@ -2,6 +2,7 @@
 #include "lyrics.hpp"
 #include "match.hpp"
 #include "youtube.hpp"
+#include "art.hpp"
 #include "../romanisation/romanise.hpp"
 #include "json.hpp"
 #include "net.hpp"
@@ -803,7 +804,21 @@ void LyricStore::unanswered(int req) {
 }
 void LyricStore::recognise(int req, size_t round) {
     const match::Reading want = match::read(named(), round);
-    if (round >= match::rounds(want)) { if (!asked) return fetch(); loading = false; unanswered(req); if (changed) changed(); return; }
+    auto known = [=, this](const TrackInfo& found) {
+        const bool same = std::fabs(found.length - info.length) <= 3 && std::any_of(sources.begin(), sources.end(), [&](auto& s) { return !drifted(s); });
+        album = found;
+        if (same) unanswered(req); else fetch();
+    };
+    // Not in any shop. YouTube Music lists more, and knows the song's own length.
+    if (round >= match::rounds(want)) return knownWidely(named(), [=, this](TrackInfo found) -> MainFn {
+        found.title = lyr::searchTitle(found.title);
+        return [=, this] {
+            if (req != request) return;
+            if (!found.title.empty()) return known(found);
+            if (!asked) return fetch();
+            loading = false; unanswered(req); if (changed) changed();
+        };
+    });
     match::search(want, round, [=, this](std::string b) -> MainFn {
         TrackInfo found; int top = 0;
         const Json reply = Json::parse(b);
@@ -816,9 +831,7 @@ void LyricStore::recognise(int req, size_t round) {
             if (req != request) return;
             if (silent && !asked) { recognised = false; return fetch(); } // no reply at all: do not keep the reader waiting, ask again afterwards
             if (!top) return recognise(req, round + 1);
-            const bool same = std::fabs(found.length - info.length) <= 3 && std::any_of(sources.begin(), sources.end(), [&](auto& s) { return !drifted(s); });
-            album = found;
-            if (same) unanswered(req); else fetch();
+            known(found);
         };
     });
 }
@@ -946,7 +959,7 @@ void LyricStore::tune() {
 void LyricStore::save() {
     if (key.empty()) return;
     Json j;
-    j.set("version", 4); j.set("key", key); if (checked) j.set("checked", true); j.set("selected", pinned ? selected : "");
+    j.set("version", 5); j.set("key", key); if (checked) j.set("checked", true); j.set("selected", pinned ? selected : "");
     if (!album.title.empty()) { Json a; a.set("title", album.title); a.set("artist", album.artist); a.set("album", album.album); a.set("length", album.length); j.set("song", a); }
     Json list = Json::array();
     for (auto& s : sources) {
@@ -994,7 +1007,7 @@ bool LyricStore::restore() {
     // Before version 2 a video's lyrics were asked for under the video's name, and could be another version's.
     if (j["version"].num() < 2 && S.online && j["selected"].str().empty() && (match::read(named()).titles.size() > 1 || match::read(named()).channel)) return false;
     // Captions were the last resort. The song may be found by now.
-    if (j["version"].num() < 4 && S.online && j["selected"].str().empty() && j["sources"].items.size() == 1 && j["sources"].items[0]["id"].str() == "youtube") return false;
+    if (j["version"].num() < 5 && S.online && j["selected"].str().empty() && j["sources"].items.size() == 1 && j["sources"].items[0]["id"].str() == "youtube") return false;
     if (const Json a = j["song"]; !a["title"].str().empty()) { album = {a["title"].str(), a["artist"].str(), a["album"].str(), "", a["length"].num()}; recognised = true; }
     std::error_code ec;
     fs::last_write_time(path, fs::file_time_type::clock::now(), ec); // keep recent songs in the cache

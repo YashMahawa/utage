@@ -1,6 +1,7 @@
 // Finds, caches and decodes covers. The renderer only ever sees finished pixels.
 #pragma once
 #include "lyrics.hpp"
+#include "net.hpp"
 #include "util.hpp"
 #include <array>
 #include <memory>
@@ -68,6 +69,7 @@ private:
 Thumb blurThumb(const uint8_t* rgba, int w, int h, int stride);
 Vec4 accentOf(const Thumb& t);
 std::shared_ptr<Image> decodeImage(const std::string& bytes, int maxSide);
+void knownWidely(const TrackInfo& t, std::function<MainFn(TrackInfo)> done); // the song as YouTube Music lists it, or an empty title
 void coverReport(const TrackInfo& t, const std::string& body, size_t round);
 Thumb lastThumb();                     // colours of the last song, or the built-in set
 void trimCache(bool all);

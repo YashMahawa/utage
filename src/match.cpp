@@ -31,6 +31,17 @@ static bool uploader(const std::string& artist) {
     for (const char* w : {"official", "playlist", "music", "records", "series", "entertainment", "films", "movies", "songs", "lyrics", "lyrical", "lofi", "lo fi", "label", "labels", "channel", "studios", "productions"}) if (words(a, w)) return true;
     return false;
 }
+// "… | Official Video | @Badshah @Samay Raina #hiphop": people may have several names, so a tag runs to the next mark.
+std::string untagged(const std::string& title) {
+    std::string s = title;
+    for (size_t from = 1, a; (a = s.find_first_of("@#", from)) != s.npos;) {
+        if (s[a - 1] != ' ' || a + 1 >= s.size() || s[a + 1] == ' ' || isdigit(static_cast<unsigned char>(s[a + 1]))) { from = a + 1; continue; } // C# and #1 are names
+        const size_t b = s[a] == '#' ? s.find_first_of(" |", a) : s.find_first_of("|([", a);
+        s.erase(a, b == s.npos ? b : b - a); from = std::max<size_t>(1, a);
+    }
+    s = trim(s); while (!s.empty() && (s.back() == '|' || s.back() == ' ')) s.pop_back();
+    return s.empty() ? title : s;
+}
 // The words around a song in the name of a video.
 static std::string bare(std::string s) {
     for (size_t a; (a = s.find_first_of("([")) != s.npos;) { const size_t b = s.find(s[a] == '(' ? ')' : ']', a); s = trim(s.substr(0, a)) + (b == s.npos ? "" : " " + trim(s.substr(b + 1))); }
@@ -60,8 +71,9 @@ static const std::vector<std::string>& shops() {
     }();
     return list;
 }
-Reading read(const TrackInfo& t, size_t round) {
+Reading read(const TrackInfo& given, size_t round) {
     Reading r;
+    TrackInfo t = given; t.title = untagged(t.title);
     const std::string title = lyr::searchTitle(t.title), artist = lyr::searchArtist(t.artist);
     r.exact = lower(trim(t.title)); r.length = t.length; r.album = lyr::normalise(t.album); r.artist = lyr::normalise(artist);
     r.all = lyr::normalise(t.artist + " " + artist) + " " + lyr::normalise(title) + " " + r.album;
@@ -92,11 +104,15 @@ Reading read(const TrackInfo& t, size_t round) {
     }
     for (auto& p : parts) if (p.size() > 1) add(r.titles, lyr::normalise(p));
     for (auto& h : heads) { add(r.titles, lyr::normalise(h)); add(r.queries, artist + " " + h); }
+    // "RAFTAAR X BADSHAH - BAAWE" on Raftaar's channel: all of the first part are singers.
+    const auto singers = parts.size() > 1 ? names(parts[0]) : std::vector<std::string>();
+    const bool sung = singers.size() > 1 && !r.artist.empty() && std::any_of(singers.begin(), singers.end(), [&](auto& n) { return lyr::normalise(n) == r.artist; });
+    if (sung) r.queries.insert(r.queries.begin() + 1, artist + " " + parts[1]);
     if (parts.size() > 1) { add(r.queries, parts[0] + " " + parts[1]); add(r.queries, parts[0] + " " + (who.empty() ? "" : who[0])); add(r.queries, parts[0]); }
     else if (!parts.empty() && parts[0] != title) add(r.queries, artist + " " + parts[0]);
     auto ask = [&](const std::string& q, const std::string& shop) { r.asks.push_back((shop.empty() ? "" : "country=" + shop + "&") + "term=" + net::escape(q)); };
     for (auto& q : r.queries) ask(q, "");
-    r.plainest = parts.size() > 1 ? parts[0] + " " + parts[1] : r.channel ? title : r.queries[who.size() > 1 ? 1 : 0];
+    r.plainest = sung ? artist + " " + parts[1] : parts.size() > 1 ? parts[0] + " " + parts[1] : r.channel ? title : r.queries[who.size() > 1 ? 1 : 0];
     for (auto& s : shops()) ask(r.plainest, s);
     r.loose = round >= r.asks.size(); // decided here: callbacks copy the reading before the search starts
     for (size_t i = 0; i < std::min<size_t>(3, r.queries.size()); i++) ask(r.queries[i], "");
