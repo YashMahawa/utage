@@ -779,20 +779,20 @@ void LyricStore::settle(int req, const std::string& id, Lines l, double length) 
 
 // ---- songs the services do not know under that name or length ----------------
 void LyricStore::unanswered(int req) {
-    if (req != request || pinned || key.empty()) return;
+    if (req != request || key.empty()) return;
     // Services file a song under its singer; the writer's name beside it hides most of them.
-    if (asked && !led && sources.size() < 4) {
+    if (!pinned && asked && !led && sources.size() < 4) {
         led = true;
         TrackInfo t = album.title.empty() ? info : album;
         if (const std::string first = match::lead(t.artist); !first.empty() && !match::read(t).channel) { if (album.title.empty()) plain = true; t.artist = first; album = t; return fetch(); }
     }
     // Nothing under the song's own name: the name the player gives may still be known.
-    if (sources.empty() && !album.title.empty() && !plain) { plain = true; album = {}; return fetch(); }
+    if (!pinned && sources.empty() && !album.title.empty() && !plain) { plain = true; album = {}; return fetch(); }
     const bool good = std::any_of(sources.begin(), sources.end(), [&](auto& s) { return !drifted(s); });
     // Some services answer without saying how long their version is, so nobody knows yet whether it fits.
     const LyricSource* c = current();
     const bool blind = c && c->length <= 0 && c->id != "local" && c->id != "youtube";
-    if ((!good || blind) && !recognised) { recognised = watching = true; if (!good) loading = true; return recognise(req, 0); }
+    if (!pinned && (!good || blind) && !recognised) { recognised = watching = true; if (!good) loading = true; return recognise(req, 0); }
     watching = false;
     // A few seconds more or less than the album version are usually a scene without music.
     auto off = [&](const LyricSource& s) { const double l = s.length > 0 ? s.length : album.length; return s.id != "local" && s.id != "youtube" && l > 0 && std::fabs(l - info.length) > 3; };
@@ -959,7 +959,7 @@ void LyricStore::tune() {
 void LyricStore::save() {
     if (key.empty()) return;
     Json j;
-    j.set("version", 5); j.set("key", key); if (checked) j.set("checked", true); j.set("selected", pinned ? selected : "");
+    j.set("version", 6); j.set("key", key); if (checked) j.set("checked", true); j.set("selected", pinned ? selected : "");
     if (!album.title.empty()) { Json a; a.set("title", album.title); a.set("artist", album.artist); a.set("album", album.album); a.set("length", album.length); j.set("song", a); }
     Json list = Json::array();
     for (auto& s : sources) {
@@ -1013,7 +1013,7 @@ bool LyricStore::restore() {
     fs::last_write_time(path, fs::file_time_type::clock::now(), ec); // keep recent songs in the cache
     for (auto& s : sourcesFrom(j)) sources.push_back(std::move(s));
     if (sources.empty() || (sources.size() == 1 && sources[0].id == "local")) { album = {}; recognised = false; return false; }
-    checked = j["checked"].truth();
+    checked = j["checked"].truth() && j["version"].num() >= 6; // earlier, captions in several languages were passed over
     inspect();
     tune();
     const std::string want = j["selected"].str();
@@ -1058,8 +1058,8 @@ void captionReport(const char* title, const char* artist, double length, const c
     yt::Video v; bool back = false;
     yt::look(t, [&](yt::Video got) { v = std::move(got); back = true; });
     for (const double until = now() + 40; !back && now() < until;) { drain(); std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
-    printf("%s: video %s, own captions %d\n", title, v.id.c_str(), int(v.own && !v.captions.empty()));
-    if (!v.own || v.captions.empty()) return;
+    printf("%s: video %s, own captions %d of %zu\n", title, v.id.c_str(), int(v.own), v.captions.size());
+    if (v.captions.empty()) return;
     for (auto& s : all) {
         if (s.id == "youtube" || s.lines.size() < 6 || (s.length > 0 && std::fabs(s.length - length) > 3)) continue;
         std::string out = "  " + s.id + (s.words ? " words" : " lines") + ": ";
@@ -1090,12 +1090,12 @@ void captionReport(const char* title, const char* artist, double length, const c
         for (int kind = 0; kind < 4; kind++) for (unsigned seed = 1; seed <= 5; seed++) {
             yt::Video w = v; unsigned r = seed * 7919;
             auto next = [&] { r = r * 1103515245u + 12345u; return double(r >> 16 & 1023) / 1023; };
-            for (auto& c : w.captions[0]) {
+            for (auto& all : w.captions) for (auto& c : all) {
                 if (kind == 0 || kind == 3) { std::string o; std::istringstream in(c.text); for (std::string x; in >> x;) { o += next() < (kind == 3 ? 0.4 : 0.6) ? "mumble" : x; o += ' '; } c.text = o; c.words.clear(); }
                 const double d = kind == 1 ? (next() - 0.5) * 8 : kind == 2 ? (next() < 0.3 ? 5 : 0) : kind == 3 ? (next() - 0.5) * 5 : 0;
                 c.time += d; for (auto& x : c.words) x.time += d;
             }
-            std::stable_sort(w.captions[0].begin(), w.captions[0].end(), [](auto& a, auto& b) { return a.time < b.time; });
+            for (auto& c : w.captions) std::stable_sort(c.begin(), c.end(), [](auto& a, auto& b) { return a.time < b.time; });
             Lines l = truth; harmed[kind] += yt::correct(l, length, w, length);
         }
         out += " | bad captions: " + std::to_string(harmed[0]) + std::to_string(harmed[1]) + std::to_string(harmed[2]) + std::to_string(harmed[3]) + " of 5 each";

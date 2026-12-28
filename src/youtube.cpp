@@ -128,6 +128,7 @@ static Tracks captionUrls(const Json& v) {
     auto url = [](const Json& list) { for (auto& f : list.items) if (f["ext"].str() == "json3") return f["url"].str(); return std::string(); };
     const auto &written = v["subtitles"].fields, &heard = v["automatic_captions"].fields;
     std::string own = v["language"].str().substr(0, 2);
+    const std::string first = v["shown_first"].str();
     for (auto& [k, f] : heard) if (own.empty() && k.ends_with("-orig")) own = k.substr(0, 2);
     for (auto& [k, f] : written) if (own.empty() && k.ends_with("-Latn")) own = k.substr(0, 2); // spelled out for people who cannot read it
     Tracks t;
@@ -136,6 +137,7 @@ static Tracks captionUrls(const Json& v) {
     if (!own.empty() && t.urls.empty()) for (auto& [k, f] : heard) if (k == own + "-orig" || k == own) add(f);
     t.own = !t.urls.empty();
     if (t.own) return t;
+    for (auto& [k, f] : written) if (k == first) add(f);
     for (const char* lang : {"en", "hi", "pa", "es", "ko", "ja"}) for (auto& [k, f] : written) if (k.rfind(lang, 0) == 0) add(f);
     for (auto& [k, f] : written) if (k != "live_chat") add(f);
     t.own = written.size() - written.count("live_chat") == 1;
@@ -153,7 +155,11 @@ static void ask(const std::string& what, const std::string& body, const char* ha
 static Json listed(const std::string& body) {
     const Json reply = Json::parse(body);
     Json written, heard, out;
-    for (auto& t : reply["captions"]["playerCaptionsTracklistRenderer"]["captionTracks"].items) {
+    const Json& list = reply["captions"]["playerCaptionsTracklistRenderer"];
+    const Json& pick = list["audioTracks"].at(0)["defaultCaptionTrackIndex"];
+    int index = -1;
+    for (auto& t : list["captionTracks"].items) {
+        index++;
         std::string url = t["baseUrl"].str(), lang = t["languageCode"].str();
         if (url.rfind("https://www.youtube.com/", 0) || lang.empty()) continue;
         if (const size_t at = url.find("&fmt="); at != std::string::npos) url.erase(at, url.find('&', at + 1) - at);
@@ -161,6 +167,7 @@ static Json listed(const std::string& body) {
         if (t["kind"].str() == "asr") { heard.set(lang + "-orig", one); continue; }
         if (written.has(lang)) lang += "-" + std::to_string(written.fields.size()); // two in one language
         written.set(lang, one);
+        if (pick && int(pick.num()) == index) out.set("shown_first", lang);
     }
     out.set("subtitles", written); out.set("automatic_captions", heard);
     return out;
@@ -350,6 +357,14 @@ Miss missed(const Lines& lines, const Lines& captions) {
     m.far /= double(g.size()); m.by = middle(g);
     return m;
 }
+// The captions in the song's own language. When YouTube does not say which those are, the ones with its words.
+const Lines* sungIn(const Lines& lines, const Video& v) {
+    if (v.captions.empty()) return nullptr;
+    if (v.own) return &v.captions[0];
+    const Lines* best = nullptr; size_t top = 0;
+    for (auto& c : v.captions) if (const size_t n = c.empty() ? 0 : gaps(lines, c).size(); n > top && n >= std::max<size_t>(6, std::min(lines.size(), c.size()) / 3)) { top = n; best = &c; }
+    return best;
+}
 // How much of what is heard has a line on screen while it is sung.
 double covered(const Lines& lines, const Lines& captions) {
     size_t all = 0, hit = 0;
@@ -456,11 +471,11 @@ bool align(Lines& lines, double length, const Video& v, double videoLength, cons
         for (auto& c : v.captions) if (Lines a = was; !ok && a.size() == lines.size() && byCaptions(a, lyr::romanised(c, true))) { for (size_t i = 0; i < a.size(); i++) if (a[i].time == kCut) moved[i].time = kCut; else move(moved[i], a[i].time - was[i].time); ok = true; }
     }
     // Only for what the plain way cannot do: it found nothing, or much of the singing is left without lines.
-    if (v.own && !v.captions.empty()) {
+    if (const Lines* own = sungIn(lines, v)) {
         Lines plain = moved; std::erase_if(plain, [](auto& l) { return l.time == kCut; });
-        const double had = ok ? covered(plain, v.captions[0]) : 0;
-        if (Lines p = lines; had < 0.7 && byPieces(p, v.captions[0]))
-            if (const double now = covered(p, v.captions[0]); now > 0.6 && now > had + 0.2) { moved = std::move(p); ok = true; }
+        const double had = ok ? covered(plain, *own) : 0;
+        if (Lines p = lines; had < 0.7 && byPieces(p, *own))
+            if (const double now = covered(p, *own); now > 0.6 && now > had + 0.2) { moved = std::move(p); ok = true; }
     }
     for (auto& c : v.captions) if (!ok) ok = byMoments(moved, c, videoLength);
     if (!ok && !v.quiet.empty() && length > 0) {
@@ -487,8 +502,10 @@ bool align(Lines& lines, double length, const Video& v, double videoLength, cons
     return true;
 }
 bool correct(Lines& lines, double length, const Video& v, double videoLength) {
-    if (!v.own || v.captions.empty() || lines.size() < 6) return false;
-    const Lines& heard = v.captions[0];
+    const Lines* own = lines.size() < 6 ? nullptr : sungIn(lines, v);
+    if (!own) return false;
+    const Lines heard = *own;
+    Video only = v; only.captions = {heard}; only.own = true; // translations have no say
     const size_t enough = std::max<size_t>(6, std::min(lines.size(), heard.size()) / 3);
     const Miss was = missed(lines, heard); const double had = covered(lines, heard);
     const bool off = was.known >= enough && (was.by > 1.2 || was.far > 0.35), scattered = was.known < enough && had < 0.6;
@@ -503,7 +520,7 @@ bool correct(Lines& lines, double length, const Video& v, double videoLength) {
         if (is.known < std::max(enough, need) || is.by > 0.7 || is.far > 0.15 || is.far > was.far * 0.5 || covered(l, heard) < had - 0.03) return;
         if (const double score = double(is.known) * (1 - is.far); score > top * 1.05) { top = score; best = l; }
     };
-    if (off && orderly(gaps(lines, heard))) if (Lines l = lines; align(l, length, v, videoLength, "")) weigh(l, l.size() < lines.size() * 9 / 10 ? l.size() * 2 / 3 : 0);
+    if (off && orderly(gaps(lines, heard))) if (Lines l = lines; align(l, length, only, videoLength, "")) weigh(l, l.size() < lines.size() * 9 / 10 ? l.size() * 2 / 3 : 0);
     if (Lines l = lines; byPieces(l, heard)) weigh(l, l.size() / 2);
     if (best.empty()) return false;
     for (size_t i = 0; i + 1 < best.size(); i++) if (best[i].words.empty() && best[i].dur > 0) best[i].dur = std::min(best[i].dur, std::max(0.2, best[i + 1].time - best[i].time));
