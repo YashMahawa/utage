@@ -1,5 +1,7 @@
 // Lyric parsers and the provider race, following Caelestia's SyllableLyrics.
 #include "lyrics.hpp"
+#include "match.hpp"
+#include "youtube.hpp"
 #include "../romanisation/romanise.hpp"
 #include "json.hpp"
 #include "net.hpp"
@@ -563,10 +565,12 @@ const Provider kProviders[] = { // best first within the same precision
     {"lyricsplus", "LyricsPlus", &Settings::lyricsplus}, {"betterlyrics", "BetterLyrics", &Settings::betterlyrics},
     {"portato", "Portato", &Settings::portato}, {"bini", "BiniLyrics", &Settings::bini}, {"lrcmux", "LrcMux", &Settings::lrcmux},
     {"unison", "Unison", &Settings::unison}, {"kugou", "KuGou", &Settings::kugou}, {"lrclib", "LRCLIB", &Settings::lrclib},
-    {"musixmatch", "Musixmatch", &Settings::musixmatch}};
+    {"musixmatch", "Musixmatch", &Settings::musixmatch},
+    {"youtube", "YouTube captions", &Settings::youtube}}; // only when the others have nothing
 const char* kHosts[] = {"https://lyricsplus.prjktla.my.id", "https://lyricsplus.atomix.one", "https://lyricsplus.binimum.org",
     "https://lyricsplus.prjktla.workers.dev", "https://lyricsplus-seven.vercel.app", "https://lyrics-plus-backend.vercel.app"};
 int rankOf(const std::string& id) { int i = 0; for (auto& p : kProviders) { if (id == p.id) return i; i++; } return id == "local" ? -200 : i; }
+int rankFor(const std::string& id, bool words) { return (words ? 0 : 100) + rankOf(id) + (id == "youtube" ? 500 : 0); }
 std::string nameOf(const std::string& id) { for (auto& p : kProviders) if (id == p.id) return p.name; return id == "local" ? "Your file" : id; }
 std::string query(std::initializer_list<std::pair<const char*, std::string>> q) {
     std::string o;
@@ -594,7 +598,7 @@ bool LyricStore::drifted(const LyricSource& s) const {
     return s.lastEnd > 0 && s.lastEnd - info.length > 15;
 }
 
-void LyricStore::clear() { sources.clear(); selected.clear(); lines.clear(); pinned = false; shownAt = 0; queried = 0; revision++; }
+void LyricStore::clear() { album = {}; recognised = timed = watching = false; sources.clear(); selected.clear(); lines.clear(); pinned = false; shownAt = 0; queried = 0; revision++; }
 
 void LyricStore::track(const TrackInfo& t) {
     TrackInfo n = t;
@@ -606,7 +610,7 @@ void LyricStore::track(const TrackInfo& t) {
         info.length = n.length;
         // Browsers often publish the real length late. Search again if it disproves what is shown.
         auto* c = current();
-        if (!k.empty() && n.length > 0 && std::fabs(n.length - queried) > 15 && !pinned && (!c || drifted(*c)) && S.online) fetch();
+        if (!k.empty() && n.length > 0 && std::fabs(n.length - queried) > 15 && !pinned && (!c || drifted(*c)) && S.online) { album = {}; recognised = timed = false; fetch(); }
         return;
     }
     key = k; info = n;
@@ -624,7 +628,7 @@ void LyricStore::track(const TrackInfo& t) {
         }
         const bool hit = restore();
         if (!hit && S.online) fetch();
-        else reconsider();
+        else { reconsider(); if (S.online) unanswered(request); }
     }
     if (changed) changed();
 }
@@ -634,7 +638,7 @@ void LyricStore::refetch() {
     std::error_code ec;
     fs::remove(cacheDir() / "lyrics" / (hex(hash64(key)) + ".json"), ec);
     std::erase_if(sources, [](auto& s) { return s.id != "local"; });
-    pinned = false; selected.clear();
+    pinned = false; selected.clear(); album = {}; recognised = timed = false;
     if (!key.empty()) fetch();
 }
 
@@ -655,9 +659,9 @@ void LyricStore::fetch() {
     grace = false;
     loading = lines.empty();
     pending.clear();
-    for (auto& p : kProviders) if (S.*p.on) pending.insert(p.id);
+    for (auto& p : kProviders) if (S.*p.on && std::string_view(p.id) != "youtube") pending.insert(p.id);
     if (pending.empty()) { loading = false; return; }
-    const auto& t = info;
+    const TrackInfo& t = album.title.empty() ? info : album;
     const std::string sec = std::to_string(int(std::round(t.length)));
     auto on = [&](const char* id) { return pending.count(id) > 0; };
     if (on("bini")) net::get("https://lyrics-api.binimum.org/?" + query({{"track", t.title}, {"artist", t.artist}, {"album", t.album}, {"duration", sec}}), 5000, [=, this](std::string b) -> MainFn {
@@ -722,7 +726,8 @@ void LyricStore::fetch() {
 void LyricStore::lyricsPlus(int req, size_t host) { // volunteer mirrors; walk them until one answers
     if (req != request) return;
     if (host >= std::size(kHosts)) return settle(req, "lyricsplus", {}, 0);
-    net::get(std::string(kHosts[host]) + "/v2/lyrics/get?" + query({{"title", info.title}, {"artist", info.artist}, {"duration", std::to_string(int(std::round(info.length)))}, {"album", info.album}}), 4500, [=, this](std::string b) -> MainFn {
+    const TrackInfo& t = album.title.empty() ? info : album;
+    net::get(std::string(kHosts[host]) + "/v2/lyrics/get?" + query({{"title", t.title}, {"artist", t.artist}, {"duration", std::to_string(int(std::round(t.length)))}, {"album", t.album}}), 4500, [=, this](std::string b) -> MainFn {
         double len = 0;
         Lines l = lyr::parseKpoe(b, &len);
         toSeconds(l);
@@ -737,7 +742,7 @@ void LyricStore::settle(int req, const std::string& id, Lines l, double length) 
         LyricSource s;
         s.id = id; s.name = nameOf(id); s.words = lyr::hasWords(l); s.length = length;
         s.lastEnd = l.back().time + l.back().dur;
-        s.rank = (s.words ? 0 : 100) + rankOf(id);
+        s.rank = rankFor(id, s.words);
         s.lines = std::move(l);
         std::erase_if(sources, [&](auto& o) { return o.id == id; });
         sources.push_back(std::move(s));
@@ -745,8 +750,72 @@ void LyricStore::settle(int req, const std::string& id, Lines l, double length) 
     }
     inspect();
     reconsider();
-    if (pending.empty()) { loading = false; if (!sources.empty()) save(); }
+    if (pending.empty()) { loading = false; if (!sources.empty()) save(); unanswered(req); }
     if (changed) changed();
+}
+
+// ---- songs the services do not know under that name or length ----------------
+void LyricStore::unanswered(int req) {
+    if (req != request || pinned || key.empty()) return;
+    const bool good = std::any_of(sources.begin(), sources.end(), [&](auto& s) { return !drifted(s); });
+    // Some services answer without saying how long their version is, so nobody knows yet whether it fits.
+    const LyricSource* c = current();
+    const bool blind = c && c->length <= 0 && c->id != "local" && c->id != "youtube";
+    if ((!good || blind) && !recognised) { recognised = watching = true; if (!good) loading = true; return recognise(req, 0); }
+    watching = false;
+    // A few seconds more or less than the album version are usually a scene without music.
+    auto off = [&](const LyricSource& s) { const double l = s.length > 0 ? s.length : album.length; return s.id != "local" && s.id != "youtube" && l > 0 && std::fabs(l - info.length) > 3; };
+    if (!timed && info.length > 0 && info.length < 1200 && (!good ? sources.empty() ? S.youtube > 0.5f : true : c && off(*c))) { timed = true; watchVideo(req); }
+}
+void LyricStore::recognise(int req, size_t round) {
+    match::Reading want = match::read(info);
+    if (round >= match::rounds(want)) { loading = false; unanswered(req); if (changed) changed(); return; }
+    match::search(want, round, [=, this](std::string b) -> MainFn {
+        TrackInfo found; int top = 0;
+        const Json reply = Json::parse(b);
+        for (auto& r : reply["results"].items) {
+            const double length = r["trackTimeMillis"].num() / 1000;
+            const int score = match::fit(want, r["trackName"].str(), r["artistName"].str(), r["collectionName"].str(), length);
+            if (score > top) { top = score; found = {lyr::searchTitle(r["trackName"].str()), r["artistName"].str(), r["collectionName"].str(), "", length}; }
+        }
+        return [=, this] {
+            if (req != request) return;
+            if (!top) return recognise(req, round + 1);
+            const bool same = std::fabs(found.length - info.length) <= 3 && std::any_of(sources.begin(), sources.end(), [&](auto& s) { return !drifted(s); });
+            album = found;
+            if (same) unanswered(req); else fetch();
+        };
+    });
+}
+void LyricStore::watchVideo(int req) {
+    loading = lines.empty(); watching = true;
+    yt::look(info, [=, this](yt::Video v) {
+        if (req != request) return;
+        net::work([=, this, all = sources, length = info.length, studio = album.length, name = info.title]() mutable -> MainFn {
+            bool any = false; std::vector<std::string> moved;
+            for (auto& s : all) {
+                const double own = s.length > 0 ? s.length : studio;
+                if (s.id == "local" || s.id == "youtube" || own <= 0 || own < length * 0.5 || std::fabs(own - length) <= 3 || !yt::align(s.lines, own, v, length, name)) continue;
+                s.length = length; s.lastEnd = s.lines.back().time + s.lines.back().dur; any = true; moved.push_back(s.id);
+            }
+            return [=, this, all = std::move(all)]() mutable {
+                if (req != request) return;
+                watching = loading = false;
+                if (any) { sources = std::move(all); inspect(); }
+                if (S.youtube > 0.5f && v.own && !v.captions.empty() && v.captions[0].size() >= 4 && sources.empty()) {
+                    LyricSource s{.id = "youtube", .name = nameOf("youtube"), .length = info.length, .lastEnd = v.captions[0].back().time, .rank = rankFor("youtube", false), .lines = v.captions[0]};
+                    for (auto& l : s.lines) l.words.clear();
+                    std::erase_if(sources, [](auto& o) { return o.id == "youtube"; });
+                    sources.push_back(std::move(s)); any = true;
+                }
+                if (any) {
+                    if (auto* c = current(); c && std::find(moved.begin(), moved.end(), c->id) != moved.end()) show(*c);
+                    reconsider(); save();
+                }
+                if (changed) changed();
+            };
+        });
+    });
 }
 
 size_t LyricStore::skipOf(const LyricSource& s) const { return S.skipCredits > 0.5f ? s.skip : 0; }
@@ -842,7 +911,7 @@ bool LyricStore::restore() {
         if (s.lines.empty()) continue;
         s.words = lyr::hasWords(s.lines);
         s.lastEnd = s.lines.back().time + s.lines.back().dur;
-        s.rank = (s.words ? 0 : 100) + rankOf(s.id);
+        s.rank = rankFor(s.id, s.words);
         sources.push_back(std::move(s));
     }
     if (sources.empty() || (sources.size() == 1 && sources[0].id == "local")) return false;

@@ -148,6 +148,7 @@ void tick() {
     if (t - lastCheck > 86400 || lastCheck > t + 86400) if (::now() - triedAt > 3600) { asked = false; check(); }
 }
 void act() {
+    if (!possible()) return;
     if (state.stage == Stage::Ready) { restartNow = true; return; }
     asked = true; check();
 }
@@ -155,6 +156,7 @@ void now() { hurry = true; if (state.stage == Stage::Ready) restartNow = true; e
 bool ready() { return state.stage == Stage::Ready; }
 bool wanted() { return restartNow; }
 std::string label() {
+    if (!possible()) return kVersion;
     switch (state.stage) {
     case Stage::Checking: return "Looking";
     case Stage::Loading: return std::to_string(state.percent) + "%";
@@ -163,6 +165,7 @@ std::string label() {
     }
 }
 std::string help() {
+    if (!possible()) return "This copy was built on this computer, so it does not update itself";
     const std::string have = std::string("This is version ") + kVersion;
     switch (state.stage) {
     case Stage::Current: return have + ", the newest one";

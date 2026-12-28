@@ -121,6 +121,7 @@ const std::vector<Setting>& settingTable() {
         toggle("musixmatch", "Musixmatch", "Word by word", S.musixmatch);
         toggle("kugou", "KuGou", "Line by line", S.kugou);
         toggle("lrclib", "LRCLIB", "Line by line", S.lrclib);
+        toggle("youtube", "YouTube captions", "Last resort. Needs yt-dlp on this computer", S.youtube);
 
         page = "System"; group = "Window";
         t.push_back({K::HotkeyPick, page, group, "hotkey", "Shortcut", "Opens and closes the player from anywhere", nullptr, 0, 1, 1, "", {}, 0});
@@ -128,8 +129,8 @@ const std::vector<Setting>& settingTable() {
         pick("screen", "Open on", "", S.screen, {"Screen in use", "First screen", "Second screen"});
         slide("keep_ready", "Stay ready for", "After closing. Reopens at once, uses more memory", S.keepReady, 0, 600, 10, "s");
         group = "Updates";
-        toggle("auto_update", "Update by itself", "Looks once a day and installs while Utage is not in use", S.autoUpdate);
-        t.push_back({K::Action, page, group, "update", "Version", "", nullptr, 0, 1, 1, "", {}, 0});
+        toggle("auto_update", "Automatic updates", "Looks once a day and installs while Utage is not in use", S.autoUpdate);
+        t.push_back({K::Action, page, group, "update", "Check for updates", "", nullptr, 0, 1, 1, "", {}, 0});
         t.push_back({K::Action, page, group, "releases", "What changed", "Opens the list of versions on GitHub", nullptr, 0, 1, 1, "", {}, 0});
         group = "Storage";
         slide("cache_mb", "Storage limit", "Oldest lyrics and covers go first", S.cacheMb, 50, 2000, 50, "MB");
@@ -138,7 +139,7 @@ const std::vector<Setting>& settingTable() {
         static const std::set<std::string> extra{"title_align", "cover_radius", "breathe", "box_radius", "refraction", "frost", "rim", "tint", "follow", "bar_height", "bar_hover", "bar_glow", "time_right",
             "hide_after", "hide_cursor", "lyric_round", "line_gap", "anchor", "others", "waiting", "glow_on", "exit_blur", "scroll", "break_size", "break_move", "abjad", "hindi", "live_colour", "vignette",
             "motion_speed", "bg_fps", "art_quality", "cache_mb", "keep_ready",
-            "lyricsplus", "betterlyrics", "portato", "bini", "lrcmux", "unison", "musixmatch", "kugou", "lrclib"};
+            "lyricsplus", "betterlyrics", "portato", "bini", "lrcmux", "unison", "musixmatch", "kugou", "lrclib", "youtube"};
         for (auto& s : t) s.more = extra.count(s.key) > 0;
         return t;
     }();
@@ -146,7 +147,7 @@ const std::vector<Setting>& settingTable() {
 }
 bool settingApplies(const Setting& s) {
     const std::string k = s.key, p = s.page, g = s.group;
-    if (k == "auto_update" || k == "update") return updates::possible();
+    if (k == "auto_update") return updates::possible();
     if (k == "side") return S.layout == 0;
     if (k == "refraction" || k == "frost" || k == "follow") return S.box < 1.5f;
     if (k == "box_radius" || k == "rim" || k == "tint") return S.box < 2.5f;

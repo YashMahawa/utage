@@ -5,7 +5,7 @@
 #include <array>
 #include <memory>
 
-struct Image { int w = 0, h = 0; std::vector<uint8_t> px; }; // RGBA, straight
+struct Image { int w = 0, h = 0; std::vector<uint8_t> px; bool wide = false; }; // RGBA, straight
 constexpr int kThumb = 72;
 using Thumb = std::vector<uint8_t>;                          // kThumb² RGBA, blurred
 
@@ -54,10 +54,10 @@ private:
     void setVideo(int req, const std::string& path);
     void useFile(int req, const std::string& path, bool keep);
     void fallback(int req);
-    void search(int req, bool lead = false);
+    void search(int req, size_t round = 0);
     void searchMore(int req);
     void motion(int req, const std::string& known);
-    void motionOnline(int req, bool lead = false);
+    void motionOnline(int req, size_t round = 0);
     void motionPage(int req, std::vector<std::string> pages, size_t i);
     void motionClip(int req, const std::string& list);
     void decode(int req);
@@ -66,5 +66,6 @@ private:
 Thumb blurThumb(const uint8_t* rgba, int w, int h, int stride);
 Vec4 accentOf(const Thumb& t);
 std::shared_ptr<Image> decodeImage(const std::string& bytes, int maxSide);
+void coverReport(const TrackInfo& t, const std::string& body, size_t round);
 Thumb lastThumb();                     // colours of the last song, or the built-in set
 void trimCache(bool all);

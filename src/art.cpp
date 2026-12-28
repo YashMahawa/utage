@@ -8,6 +8,8 @@
 #include "stb_image.h"
 #pragma GCC diagnostic pop
 #include "art.hpp"
+#include "match.hpp"
+#include "youtube.hpp"
 #include "json.hpp"
 #include "net.hpp"
 #include "settings.hpp"
@@ -64,6 +66,7 @@ std::shared_ptr<Image> decodeImage(const std::string& b, int maxSide) {
     const uint8_t* at = px + (size_t((h - side) / 2) * w + (w - side) / 2) * 4;
     const int target = std::min(side, maxSide);
     img->w = img->h = target;
+    img->wide = w > h * 1.2;
     img->px = shrink(at, side, side, w * 4, target, target);
 #ifdef UTAGE_WEBP
     if (webp) WebPFree(px); else
@@ -207,15 +210,6 @@ static std::string localPath(const std::string& url) {
     if (o.size() > 2 && o[0] == '/' && o[2] == ':') o.erase(0, 1); // file:///C:/...
     return o;
 }
-static std::string youtubeId(const std::string& url) {
-    size_t p = url.find("youtu.be/");
-    if (p != url.npos) p += 9;
-    else if (contains(url, "youtube.com") && ((p = url.find("?v=")) != url.npos || (p = url.find("&v=")) != url.npos)) p += 3;
-    else return {};
-    std::string id = url.substr(p, 11);
-    for (char c : id) if (!isalnum((unsigned char)c) && c != '-' && c != '_') return {};
-    return id.size() == 11 ? id : "";
-}
 
 void ArtStore::track(const TrackInfo& t, const std::string& art) {
     const std::string k = t.title.empty() ? "" : t.artist + "\n" + t.title + "\n" + t.album;
@@ -253,7 +247,9 @@ void ArtStore::track(const TrackInfo& t, const std::string& art) {
     Json saved = Json::parse(readFile(cacheDir() / "tracks" / (hex(hash64(key)) + ".json")));
     std::error_code ec;
     const bool have = saved["key"].str() == key && fs::exists(saved["file"].str(), ec);
-    if (have && !saved["matched"].truth() && S.artOnline) older = saved["file"].str();
+    // A small cover, or a frame of a video, kept by an earlier version is replaced as soon as a real one is found.
+    auto poor = [&] { int w = 0, h = 0, n; const std::string b = readFile(saved["file"].str()); return stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(b.data()), int(b.size()), &w, &h, &n) && (std::min(w, h) < 500 || w > h * 1.2); };
+    if (have && S.artOnline && (!saved["matched"].truth() || poor())) older = saved["file"].str();
     else if (have) {
         sure = true;
         fs::last_write_time(saved["file"].str(), fs::file_time_type::clock::now(), ec);
@@ -292,28 +288,26 @@ void ArtStore::useFile(int req, const std::string& path, bool keep) {
     if (keep) { remember("file", path); remember("size", double(tier())); remember("matched", true); }
     decode(req);
 }
-// A picture too small to enlarge stays small and crisp, set on a card of its own colours, softly blurred.
-static std::shared_ptr<Image> mount(const Image& in, const Thumb& soft, int side) {
+// When nothing better exists a small picture still fills its place, enlarged with a smooth curve instead of blocks.
+static std::shared_ptr<Image> enlarge(const Image& in, int side) {
     auto out = std::make_shared<Image>();
-    out->w = out->h = side; out->px.resize(size_t(side) * side * 4);
-    const int d = std::min(side * 7 / 10, std::max(side * 2 / 5, int(in.w * 1.35f))), at = (side - d) / 2;
-    const float r = d * 0.07f;
-    for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) {
-        uint8_t* o = &out->px[(size_t(y) * side + x) * 4];
-        const float u = x - at + 0.5f, v = y - at + 0.5f, ex = std::fabs(u - d / 2.f) - d / 2.f + r, ey = std::fabs(v - d / 2.f) - d / 2.f + r;
-        const float cover = clampf(0.5f - (std::hypot(std::max(ex, 0.f), std::max(ey, 0.f)) + std::min(std::max(ex, ey), 0.f) - r), 0, 1);
-        const float sx = clampf(u * in.w / d - 0.5f, 0, in.w - 1.001f), sy = clampf(v * in.h / d - 0.5f, 0, in.h - 1.001f);
-        const int ix = int(sx), iy = int(sy); const float fx = sx - ix, fy = sy - iy;
-        const float tx = clampf((x + 0.5f) * kThumb / side - 0.5f, 0, kThumb - 1.001f), ty = clampf((y + 0.5f) * kThumb / side - 0.5f, 0, kThumb - 1.001f);
-        const int jx = int(tx), jy = int(ty); const float gx = tx - jx, gy = ty - jy;
-        for (int k = 0; k < 3; k++) {
-            auto q = [&](int a, int b) { return float(soft[size_t(((jy + b) * kThumb + jx + a) * 4 + k)]); };
-            const float card = mixf(mixf(q(0, 0), q(1, 0), gx), mixf(q(0, 1), q(1, 1), gx), gy) * 0.7f + 8;
-            auto p = [&](int a, int b) { return float(in.px[(size_t(iy + b) * in.w + ix + a) * 4 + k]); };
-            const float c = mixf(mixf(p(0, 0), p(1, 0), fx), mixf(p(0, 1), p(1, 1), fx), fy);
-            o[k] = uint8_t(clampf(mixf(card, c, cover), 0, 255));
-        }
-        o[3] = 255;
+    out->w = out->h = side; out->wide = in.wide; out->px.resize(size_t(side) * side * 4, 255);
+    struct Tap { int at[4]; float w[4]; };
+    std::vector<Tap> taps(static_cast<size_t>(side));
+    for (int x = 0; x < side; x++) {
+        const float u = (x + 0.5f) * in.w / side - 0.5f, f = u - std::floor(u);
+        for (int k = 0; k < 4; k++) taps[x].at[k] = std::clamp(int(std::floor(u)) + k - 1, 0, in.w - 1);
+        auto& w = taps[x].w; // Catmull-Rom
+        w[0] = f * (-0.5f + f * (1 - 0.5f * f)); w[1] = 1 + f * f * (-2.5f + 1.5f * f); w[2] = f * (0.5f + f * (2 - 1.5f * f)); w[3] = f * f * (-0.5f + 0.5f * f);
+    }
+    std::vector<float> mid(size_t(side) * in.h * 3); // across, then down
+    for (int y = 0; y < in.h; y++) for (int x = 0; x < side; x++) for (int c = 0; c < 3; c++) {
+        float v = 0; for (int k = 0; k < 4; k++) v += in.px[(size_t(y) * in.w + taps[x].at[k]) * 4 + c] * taps[x].w[k];
+        mid[(size_t(y) * side + x) * 3 + c] = v;
+    }
+    for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) for (int c = 0; c < 3; c++) {
+        float v = 0; for (int k = 0; k < 4; k++) v += mid[(size_t(taps[y].at[k]) * side + x) * 3 + c] * taps[y].w[k];
+        out->px[(size_t(y) * side + x) * 4 + c] = uint8_t(clampf(v + 0.5f, 0, 255));
     }
     return out;
 }
@@ -322,17 +316,18 @@ void ArtStore::decode(int req) {
         auto c = std::make_shared<Cover>();
         c->path = path;
         c->image = decodeImage(readFile(path), std::max(px, 256));
-        const bool small = c->image && c->image->w < 360 && c->image->w < px * 0.7;
+        const bool wide = c->image && c->image->wide, small = c->image && c->image->w < 360 && c->image->w < px * 0.7;
         if (c->image) {
             c->thumb = blurThumb(c->image->px.data(), c->image->w, c->image->h, c->image->w * 4);
             c->accent = accentOf(c->thumb);
             c->card = small;
-            if (small) c->image = mount(*c->image, c->thumb, std::max(px, 256));
+            if (small) c->image = enlarge(*c->image, std::max(px, 256));
             writeFile(cacheDir() / "last.rgba", std::string_view((const char*)c->thumb.data(), c->thumb.size()));
         }
         return [=, this] {
             if (req != request || path != file) return;
-            if (small && (searching || cover)) { file.clear(); return; } // a sharp one is on its way or already here
+            // A sharp one is on its way or already here. A wide picture is a frame of a video, not a cover.
+            if ((small || (wide && !sure)) && (searching || cover)) { file.clear(); return; }
             if (!c->image) { file.clear(); if (sure) { sure = false; if (S.artOnline && !searching) return search(req); } if (!searching) { looking = false; revision++; if (changed) changed(); } return; }
             // A good cover is never swapped for another one of the same song.
             if (cover && cover->path != path && !cover->card && cover->image && cover->image->w >= px * 0.7) { file = cover->path; return; }
@@ -384,7 +379,7 @@ void ArtStore::fallback(int req) {
     const bool icon = contains(low, "application-") || contains(low, "web-browser") || contains(low, "icons/hicolor");
     if (const auto local = localPath(playerArt); !local.empty() && !icon) return useFile(req, local, false);
     std::string url = low.rfind("http", 0) ? "" : playerArt;
-    if (auto id = youtubeId(info.url); !id.empty()) url = "https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg";
+    if (auto id = yt::idOf(info.url); !id.empty()) url = "https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg";
     if (url.empty()) return; // tick() gives up after a while
    
     const fs::path to = cacheDir() / "art" / (hex(hash64(url)) + ".img");
@@ -396,30 +391,17 @@ void ArtStore::fallback(int req) {
     });
 }
 
-// "A, B, C & D" often finds nothing where "A" alone does. Results are still compared with every name.
-static std::string leadArtist(const std::string& artist) {
-    std::string s = lyr::searchArtist(artist);
-    for (const char* cut : {", ", " & ", " feat", " ft.", " x ", ";"}) if (const size_t p = s.find(cut); p != s.npos && p) s.resize(p);
-    return trim(s);
-}
-static std::string query(const TrackInfo& t, bool lead) { return net::escape((lead ? leadArtist(t.artist) : lyr::searchArtist(t.artist)) + " " + lyr::searchTitle(t.title)); }
-void ArtStore::search(int req, bool lead) {
+void ArtStore::search(int req, size_t round) {
     searching = true;
-    const std::string want = lyr::normalise(lyr::searchTitle(info.title)), artist = lyr::normalise(lyr::searchArtist(info.artist)), album = lyr::normalise(info.album), title = info.title;
-    const double length = info.length;
+    match::Reading want = match::read(info);
+    if (round >= match::rounds(want)) return searchMore(req);
     const std::string size = std::to_string(tier());
-    net::get("https://itunes.apple.com/search?entity=song&limit=25&term=" + query(info, lead), 6000, [=, this](std::string body) -> MainFn {
+    match::search(want, round, [=, this](std::string body) -> MainFn {
         std::vector<Find> found;
         Json reply = Json::parse(body);
         for (auto& r : reply["results"].items) {
-            // A wrong cover is worse than a small one: title and lead artist must match exactly.
-            const auto t = lyr::normalise(r["trackName"].str()), a = lyr::normalise(r["artistName"].str()), al = lyr::normalise(r["collectionName"].str());
-            if (t != want || a.empty() || artist.empty() || (artist.rfind(a, 0) && a.rfind(artist, 0) && !contains(a, artist) && !contains(artist, a))) continue;
-            const double d = r["trackTimeMillis"].num() / 1000;
-            if (length > 0 && d > 0 && std::fabs(d - length) > 12) continue;
-            // Brackets often name another edition, so the exact title counts for more.
-            const int score = 10 + (a == artist ? 5 : 0) + (lower(trim(r["trackName"].str())) == lower(trim(title)) ? 12 : 0)
-                + (!album.empty() && al == album ? 10 : !album.empty() && (contains(al, album) || contains(album, al)) ? 5 : 0);
+            const int score = match::fit(want, r["trackName"].str(), r["artistName"].str(), r["collectionName"].str(), r["trackTimeMillis"].num() / 1000);
+            if (!score) continue;
             const std::string small = r["artworkUrl100"].str();
             const auto p = small.rfind("/100x100bb");
             if (p == small.npos || std::any_of(found.begin(), found.end(), [&](auto& f) { return f.small == small; })) continue;
@@ -429,7 +411,7 @@ void ArtStore::search(int req, bool lead) {
         if (found.size() > 6) found.resize(6);
         return [=, this] {
             if (req != request) return;
-            if (found.empty() && !lead && leadArtist(info.artist) != lyr::searchArtist(info.artist)) return search(req, true);
+            if (found.empty()) return search(req, round + 1);
             choose(req, found);
         };
     });
@@ -488,15 +470,13 @@ void ArtStore::fetchCover(int req, const std::string& url) {
 void ArtStore::searchMore(int req) {
     if (req != request) return;
     auto none = [=, this] { if (req != request) return; searching = false; if (!cover) { looking = true; if (!older.empty()) { sure = true; useFile(req, older, false); } else fallback(req); } };
-    const std::string want = lyr::normalise(lyr::searchTitle(info.title)), artist = lyr::normalise(lyr::searchArtist(info.artist)), album = lyr::normalise(info.album);
-    net::get("https://api.deezer.com/search?limit=20&q=" + query(info, true), 6000, [=, this](std::string body) -> MainFn { // filed under the lead artist
+    match::Reading want = match::read(info); want.loose = true;
+    net::get("https://api.deezer.com/search?limit=20&q=" + net::escape(want.queries[want.queries.size() > 1 ? 1 : 0]), 6000, [=, this](std::string body) -> MainFn { // filed under the lead artist
         std::string url;
         int best = 0;
         Json reply = Json::parse(body);
         for (auto& r : reply["data"].items) {
-            const auto t = lyr::normalise(lyr::searchTitle(r["title"].str())), a = lyr::normalise(r["artist"]["name"].str()), al = lyr::normalise(r["album"]["title"].str());
-            if (t != want || a.empty() || artist.empty() || (!contains(a, artist) && !contains(artist, a))) continue;
-            const int score = 10 + (a == artist ? 5 : 0) + (!album.empty() && al == album ? 20 : 0);
+            const int score = match::fit(want, r["title"].str(), r["artist"]["name"].str(), r["album"]["title"].str(), r["duration"].num());
             if (score > best) { best = score; url = r["album"]["cover_xl"].str(); }
         }
         if (url.rfind("https://", 0)) return none;
@@ -541,26 +521,24 @@ void ArtStore::motion(int req, const std::string& known) {
     motionOnline(req);
 #endif
 }
-void ArtStore::motionOnline(int req, bool lead) {
+void ArtStore::motionOnline(int req, size_t round) {
     if (req != request) return;
     if (!S.artOnline) return setVideo(req, "");
     // "None" is remembered for three days; new releases often get theirs later.
     const Json saved = Json::parse(readFile(cacheDir() / "tracks" / (hex(hash64(key)) + ".json")));
     if (saved["key"].str() == key && double(time(nullptr)) - saved["motionless"].num() < 3 * 86400) return setVideo(req, "");
     auto edition = [](std::string s) { s = lower(trim(s)); for (const char* e : {" - single", " - ep"}) if (s.size() > strlen(e) && s.ends_with(e)) s.resize(s.size() - strlen(e)); return lyr::normalise(s); };
-    const std::string want = lyr::normalise(lyr::searchTitle(info.title)), artist = lyr::normalise(lyr::searchArtist(info.artist)), album = edition(info.album);
-    const double length = info.length;
-    net::get("https://itunes.apple.com/search?entity=song&limit=25&term=" + query(info, lead), 6000, [=, this](std::string body) -> MainFn {
+    match::Reading want = match::read(info);
+    const std::string album = edition(info.album);
+    match::search(want, round, [=, this](std::string body) -> MainFn {
         struct Page { std::string url, album; int score; };
         std::vector<Page> found;
         Json reply = Json::parse(body);
         for (auto& r : reply["results"].items) {
-            // A wrong moving cover is worse than none, so this is as strict as the search for still ones.
-            const auto t = lyr::normalise(lyr::searchTitle(r["trackName"].str())), a = lyr::normalise(r["artistName"].str()), al = edition(r["collectionName"].str());
-            if (t != want || a.empty() || artist.empty() || (a.rfind(artist, 0) && artist.rfind(a, 0) && !contains(a, artist))) continue;
-            const double d = r["trackTimeMillis"].num() / 1000;
-            if (length > 0 && d > 0 && std::fabs(d - length) > 12) continue;
-            const int score = (a == artist ? 5 : 0) + (album.empty() ? 0 : al == album ? 40 : contains(al, album) || contains(album, al) ? 20 : 0);
+            const int fits = match::fit(want, r["trackName"].str(), r["artistName"].str(), r["collectionName"].str(), r["trackTimeMillis"].num() / 1000);
+            if (!fits) continue;
+            const std::string al = edition(r["collectionName"].str());
+            const int score = fits + (album.empty() ? 0 : al == album ? 400 : contains(al, album) || contains(album, al) ? 200 : 0);
             std::string url = r["collectionViewUrl"].str();
             url = url.substr(0, url.find('?'));
             if (url.rfind("https://music.apple.com/", 0) || std::any_of(found.begin(), found.end(), [&](auto& f) { return f.url == url; })) continue;
@@ -569,13 +547,13 @@ void ArtStore::motionOnline(int req, bool lead) {
         std::stable_sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.score > b.score; });
         std::vector<std::string> pages;
         // The player's album decides. Without one, only the first match is trusted.
-        for (auto& f : found) if (pages.size() < 3 && (pages.empty() || f.score >= 20)) pages.push_back(f.url);
-        if (!album.empty() && !found.empty() && found[0].score < 20) pages.clear();
+        for (auto& f : found) if (pages.size() < 3 && (pages.empty() || f.score >= 200)) pages.push_back(f.url);
+        if (!album.empty() && !found.empty() && found[0].score < 200) pages.clear();
         const bool answered = !body.empty(), none = found.empty();
         return [=, this] {
             if (req != request) return;
             if (!pages.empty()) return motionPage(req, pages, 0);
-            if (none && !lead && leadArtist(info.artist) != lyr::searchArtist(info.artist)) return motionOnline(req, true);
+            if (none && round + 1 < match::rounds(want)) return motionOnline(req, round + 1);
             if (answered) remember("motionless", double(time(nullptr))); else later();
             setVideo(req, "");
         };
@@ -655,4 +633,14 @@ void ArtStore::motionClip(int req, const std::string& list) {
             });
         };
     });
+}
+
+// utage --cover "title" "artist" [length]: how a song would be looked up, for checking the matching.
+void coverReport(const TrackInfo& t, const std::string& body, size_t round) {
+    match::Reading want = match::read(t);
+    if (body.empty()) { for (size_t i = 0; i < match::rounds(want); i++) puts(net::escape(want.queries[i % want.queries.size()]).c_str()); return; }
+    want.loose = round >= want.queries.size();
+    int best = 0; std::string line; Json reply = Json::parse(body);
+    for (auto& r : reply["results"].items) if (const int f = match::fit(want, r["trackName"].str(), r["artistName"].str(), r["collectionName"].str(), r["trackTimeMillis"].num() / 1000); f > best) { best = f; line = r["trackName"].str() + " / " + r["artistName"].str() + " / " + r["collectionName"].str() + " / " + std::to_string(int(r["trackTimeMillis"].num() / 1000)) + " s"; }
+    if (best) printf("round %zu, score %d: %s\n", round, best, line.c_str());
 }

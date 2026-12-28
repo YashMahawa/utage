@@ -59,9 +59,11 @@ public:
     void reload();                     // same track, new language settings
     void refetch();
     const LyricSource* current() const;
+    bool settled() const { return pending.empty() && !loading && !watching; }
 
 private:
-    TrackInfo info;
+    TrackInfo info, album;             // as the player names it, and as the catalogue does once it is recognised
+    bool recognised = false, timed = false, watching = false;
     int request = 0;
     std::set<std::string> pending;
     size_t shownSkip = 0;
@@ -71,6 +73,9 @@ private:
     void get(int req, const std::string& id, const std::string& url, int timeout, std::function<Lines(const std::string&, double&)> parse);
     void settle(int req, const std::string& id, Lines lines, double length);
     void lyricsPlus(int req, size_t host);
+    void unanswered(int req);          // every service has replied: try harder if nothing fits
+    void recognise(int req, size_t round);
+    void watchVideo(int req);          // follow the cuts of a music video
     void reconsider();
     bool drifted(const LyricSource& s) const;
     void show(const LyricSource& s);

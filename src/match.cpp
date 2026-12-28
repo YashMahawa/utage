@@ -1,0 +1,115 @@
+#include "match.hpp"
+#include "net.hpp"
+#include "util.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <memory>
+
+namespace match {
+// What a player calls a song, read every way it can be meant. Music apps name title and artist; a video
+// is "Artist - Song | Film | Label (Official Video)" on the channel of a label.
+static std::vector<std::string> cut(const std::string& s, std::initializer_list<const char*> marks) {
+    std::vector<std::string> out; size_t from = 0;
+    for (;;) {
+        size_t at = s.npos, skip = 0;
+        for (const char* m : marks) if (const size_t p = s.find(m, from); p < at) { at = p; skip = strlen(m); }
+        if (auto t = trim(s.substr(from, at == s.npos ? s.npos : at - from)); !t.empty()) out.push_back(t);
+        if (at == s.npos) return out;
+        from = at + skip;
+    }
+}
+static std::vector<std::string> names(const std::string& artist) { return cut(artist, {", ", " & ", " and ", " And ", " feat. ", " feat ", " ft. ", " Feat. ", " x ", " X ", " with ", ";", " / "}); }
+static bool words(const std::string& all, const std::string& some) { return !some.empty() && contains(" " + all + " ", " " + some + " "); }
+// The words around a song in the name of a video.
+static std::string bare(std::string s) {
+    for (size_t a; (a = s.find_first_of("([")) != s.npos;) { const size_t b = s.find(s[a] == '(' ? ')' : ']', a); s = trim(s.substr(0, a)) + (b == s.npos ? "" : " " + trim(s.substr(b + 1))); }
+    static const char* tails[] = {"official", "video", "music", "lyric", "lyrics", "lyrical", "audio", "full", "song", "hd", "uhd", "hdr", "hq", "4k", "8k", "5k", "2k", "1080p", "1440p", "2160p", "4320p", "720p", "60fps", "ultra", "remastered", "version", "new", "latest", "lofi", "lo-fi", "slowed", "slowed+reverb", "reverb", "reverbed", "+", "&", "sped-up", "nightcore", "remix", "8d", "flip", "mashup", "jukebox", "bass", "boosted", "karaoke", "status", "visualizer", "visualiser", "mv", "m/v"};
+    for (bool again = true; again;) {
+        again = false; s = trim(s);
+        const size_t sp = s.rfind(' ');
+        if (sp == s.npos) break;
+        const std::string last = lower(s.substr(sp + 1));
+        for (auto t : tails) if (last == t) { s.resize(sp); again = true; break; }
+    }
+    if (lower(s).ends_with(" sped up")) s.resize(s.size() - 8);
+    if (s.size() > 2 && (s.front() == '"' || s.front() == '\'') && s.back() == s.front()) s = s.substr(1, s.size() - 2);
+    if (const size_t f = lower(s).find(" ft. "); f != s.npos) s.resize(f);
+    if (const size_t f = lower(s).find(" feat"); f != s.npos) s.resize(f);
+    return trim(s);
+}
+Reading read(const TrackInfo& t) {
+    Reading r;
+    const std::string title = lyr::searchTitle(t.title), artist = lyr::searchArtist(t.artist);
+    r.exact = lower(trim(t.title)); r.length = t.length; r.album = lyr::normalise(t.album); r.artist = lyr::normalise(artist);
+    r.all = lyr::normalise(t.artist + " " + artist) + " " + lyr::normalise(title) + " " + r.album;
+    auto add = [](std::vector<std::string>& v, const std::string& x) { if (!x.empty() && std::find(v.begin(), v.end(), x) == v.end()) v.push_back(x); };
+    add(r.titles, lyr::normalise(title));
+    add(r.queries, artist + " " + title);
+    const auto who = names(artist);
+    if (who.size() > 1) add(r.queries, who[0] + " " + title); // "A, B, C & D" often finds nothing where "A" alone does
+    const std::initializer_list<const char*> marks = {" - ", " – ", " — ", " | ", " // ", " ॥ ", " ‖ ", "|", ": "};
+    auto parts = cut(title, marks);
+    std::vector<std::string> heads; // "LOVER (Official Music Video) Intense" is LOVER
+    for (auto& p : cut(t.title, marks)) if (const size_t b = p.find_first_of("(["); b != p.npos && b > 1) if (auto h = bare(p.substr(0, b)); h != bare(p)) heads.push_back(h);
+    for (auto& p : parts) p = bare(p);
+    // Somebody 'Song' Official MV
+    for (auto [open, close] : {std::pair{"「", "」"}, {"『", "』"}, {"“", "”"}, {" ‘", "’ "}, {" \"", "\" "}, {" '", "' "}}) {
+        const std::string all = " " + title + " "; const size_t a = all.find(open), b = a == all.npos ? a : all.find(close, a + strlen(open));
+        if (b == all.npos) continue;
+        const std::string inside = trim(all.substr(a + strlen(open), b - a - strlen(open))), before = trim(all.substr(0, a));
+        if (inside.empty() || before.empty()) continue;
+        parts.insert(parts.begin(), {lyr::normalise(before), inside}); break;
+    }
+    for (auto& p : parts) if (p.size() > 1) add(r.titles, lyr::normalise(p));
+    for (auto& h : heads) { add(r.titles, lyr::normalise(h)); add(r.queries, artist + " " + h); }
+    if (parts.size() > 1) { add(r.queries, parts[0] + " " + parts[1]); add(r.queries, parts[0] + " " + (who.empty() ? "" : who[0])); add(r.queries, parts[0]); }
+    else if (!parts.empty() && parts[0] != title) add(r.queries, artist + " " + parts[0]);
+    return r;
+}
+// How well a catalogue entry fits, or 0. A wrong cover is worse than a small one: the title has to be
+// one of the readings and someone who made the song has to be named. The length only ranks, because
+// videos and other uploads run a little, or a lot, longer than the album's version.
+int fit(const Reading& r, const std::string& track, const std::string& by, const std::string& on, double length) {
+    const std::string t = lyr::normalise(lyr::searchTitle(track)), a = lyr::normalise(by), al = lyr::normalise(on);
+    auto at = std::find(r.titles.begin(), r.titles.end(), t);
+    if (t.empty() || a.empty()) return 0;
+    // Uploads shorten names or run them together; two words in common and the right artist are enough.
+    const bool loose = at == r.titles.end();
+    if (loose && r.loose && r.length > 0) at = std::find_if(r.titles.begin(), r.titles.end(), [&](auto& x) { return (contains(x, " ") && words(t, x)) || (contains(t, " ") && words(x, t)); });
+    if (at == r.titles.end()) return 0;
+    // The song's own name does not count as naming its artist.
+    std::string rest = " " + r.all + " ";
+    if (const size_t p = rest.find(" " + t + " "); p != rest.npos) rest.erase(p, t.size() + 1);
+    bool known = !r.artist.empty() && (contains(a, r.artist) || contains(r.artist, a));
+    for (auto& n : names(by)) known = known || words(rest, lyr::normalise(n));
+    if (!known) return 0;
+    int score = 40 - 10 * loose + (a == r.artist ? 5 : 0) + (lower(trim(track)) == r.exact ? 12 : 0) - 3 * int(at - r.titles.begin())
+        + (!r.album.empty() && al == r.album ? 10 : !r.album.empty() && !al.empty() && (contains(al, r.album) || contains(r.album, al)) ? 5 : 0);
+    const std::string low = lower(track + " " + on);
+    for (const char* other : {" mix", "version", "versión", "edit", "live", "remix", "acoustic", "karaoke", "instrumental", "slowed", "sped up", "tribute", "cover", "lofi", "lo-fi", "8-bit", "lullaby"})
+        if (contains(low, other) && !contains(r.exact, other) && !contains(r.album, other)) { score -= 12; break; }
+    if (r.length > 0 && length > 0) { const double d = std::fabs(length - r.length); score += d < 4 ? 4 : d < 12 ? 2 : -std::min(8, int(d / 12)); }
+    return std::max(1, score);
+}
+size_t rounds(const Reading& r) { return r.queries.size() + std::min<size_t>(3, r.queries.size()); }
+void search(Reading& r, size_t round, BodyFn fn) {
+    struct Reply { std::string query, body; bool done = false; std::vector<BodyFn> waiting; };
+    static std::vector<std::shared_ptr<Reply>> recent;
+    r.loose = round >= r.queries.size();
+    const std::string& query = r.queries[r.loose ? round - r.queries.size() : round];
+    auto give = [](BodyFn fn, const std::string& body) { net::work([fn = std::move(fn), body]() -> MainFn { return fn(body); }); };
+    for (auto& p : recent) if (p->query == query) { if (p->done) give(std::move(fn), p->body); else p->waiting.push_back(std::move(fn)); return; }
+    auto p = std::make_shared<Reply>(); p->query = query; p->waiting.push_back(std::move(fn));
+    recent.push_back(p);
+    if (recent.size() > 24) recent.erase(recent.begin());
+    net::get("https://itunes.apple.com/search?entity=song&limit=25&term=" + net::escape(query), 6000, [=](std::string body) -> MainFn {
+        return [=] {
+            p->done = true; p->body = body;
+            for (auto& w : p->waiting) give(std::move(w), body);
+            p->waiting.clear();
+            if (body.empty()) std::erase(recent, p); // no answer is not an answer
+        };
+    });
+}
+}

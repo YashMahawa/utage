@@ -133,8 +133,18 @@ void indicWord(const std::vector<Character>& chars, const Script& s, bool hindi,
         // A nasal dot takes the place of the sound after it.
         if (s.start >= 0xB00 && next && !next->vowel) for (auto& m : u.modifiers) if (m.text == "m" && !oneOf(next->base.text[0], U"pbm")) m.text = "n";
         // Punjabi addak doubles the next consonant.
-        if (s.start == 0xA00 && next && !next->vowel) for (auto& m : u.modifiers) if (m.text.empty()) next->base.text.insert(0, 1, next->base.text.front());
+        if (s.start == 0xA00 && next && !next->vowel) if (next->hasVowel() && next->base.text.size() == 1) for (auto& m : u.modifiers) if (m.text.empty()) next->base.text.insert(0, 1, next->base.text.front());
         if (s.start == 0xD00 && !next && u.virama) u.base.text += 'u';
+    }
+    // Songs are spelled the way people type them: dil mera, zindagi, chaahiye, akhiyaan.
+    if (s.start >= 0x900 && s.start <= 0xB00) for (size_t j = 0; j < units.size(); j++) {
+        Unit& u = units[j]; Unit* next = j + 1 < units.size() ? &units[j + 1] : nullptr;
+        std::string& v = u.explicitMatra ? u.matra.text : u.base.text;
+        const bool sounds = u.explicitMatra || u.vowel;
+        if (sounds && next && next->vowel && (v == "ee" || v == "i") && std::string_view("aeo").find(next->base.text[0]) != std::string_view::npos) { v = "i"; next->base.text.insert(0, 1, 'y'); }
+        const bool nasal = !u.modifiers.empty();
+        if (!next && sounds && (u.explicitMatra || j) && !(nasal && (j == 0 || v.size() < 2))) { if (v == "ee") v = "i"; else if (v == "oo") v = "u"; else if (v == "aa") v = "a"; }
+        if (s.start == 0xA00 && !next && !j && u.raw == 0xA24 && v == "oo" && nasal) { v = "u"; for (auto& m : u.modifiers) m.text.clear(); }
     }
     // Malayalam doubles its hard r into tt, and after n it sounds as t.
     if (s.start == 0xD00) for (size_t j = 1; j < units.size(); j++) if (Unit &u = units[j], &p = units[j - 1]; u.raw == 0xD31 && p.virama) {

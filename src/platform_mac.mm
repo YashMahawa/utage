@@ -1,4 +1,6 @@
 #include <unistd.h>
+#include <spawn.h>
+extern char** environ;
 #include <fcntl.h>
 // macOS: a borderless window above the menu bar, a menu bar item, and a Carbon shortcut,
 // which needs no permission.
@@ -195,12 +197,20 @@ void setStartAtLogin(bool on) {
         [d writeToURL:[NSURL fileURLWithPath:@(agent().c_str())] error:nil];
     }
 }
-bool freshBackground() { // Apple's OpenGL keeps about 100 MB until the process image is replaced
+bool iconShown() { NSWindow* w = item.button.window; return w && (w.occlusionState & NSWindowOcclusionStateVisible) && w.frame.size.width > 1; }
+bool freshBackground() { // Apple's OpenGL keeps about 100 MB until the process ends
+    // A new process, not a new image in this one: the menu bar belongs to the old one, and macOS
+    // left an empty space there when the same process asked for a second item.
     stopListening();
+    if (item) { [NSStatusBar.systemStatusBar removeStatusItem:item]; item = nil; }
     const std::string self = NSBundle.mainBundle.executablePath.UTF8String;
-    for (int fd = 3, most = getdtablesize(); fd < most; fd++) fcntl(fd, F_SETFD, FD_CLOEXEC);
-    execl(self.c_str(), self.c_str(), "--background", nullptr);
-    return false;
+    char* const argv[] = {const_cast<char*>(self.c_str()), const_cast<char*>("--background"), nullptr};
+    posix_spawnattr_t a; posix_spawnattr_init(&a);
+    posix_spawnattr_setflags(&a, POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSID);
+    pid_t child = 0;
+    const int bad = posix_spawn(&child, self.c_str(), nullptr, &a, argv, environ);
+    posix_spawnattr_destroy(&a);
+    return !bad;
 }
 bool reduceMotion() {
     static double asked = -10; static bool on;

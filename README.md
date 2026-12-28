@@ -122,7 +122,8 @@ Each one is a starting point. Change the typeface, size, glow, glass, background
 
 - **Follows any player** your system knows about: Spotify, browsers, music apps. It uses the media controls in Windows, Now Playing on a Mac and MPRIS on Linux.
 - **Asks several lyric sources at once**, keeps the closest match in time and trims credits from the start.
-- **Spells other scripts in Latin letters**: Hindi and other Indian languages, Japanese, Korean, Chinese, Thai, Russian, Greek and more. On by default, one switch to turn off.
+- **Understands YouTube titles**: “Artist - Song (Official Video) 4K”, lo-fi and slowed uploads and label channels still find the right song and a sharp cover. When a video adds scenes or cuts parts, the lyrics move to where they are sung. The timing comes from people's marks on SponsorBlock and, if [yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed, from the video's captions. With yt-dlp, captions are also the last resort when nobody has the lyrics.
+- **Spells other scripts in Latin letters**: Hindi, Punjabi and other Indian languages, Japanese, Korean, Chinese, Thai, Russian, Greek and more. On by default, one switch to turn off.
 - **Your own files**: put `Artist - Title.lrc` in the `lyrics` folder: `~/.config/utage` on Linux, `%APPDATA%\Utage` on Windows, `~/Library/Application Support/Utage` on a Mac.
 
 ## What it uses
@@ -141,7 +142,7 @@ Measured in December 2026 on one machine each. The Windows, macOS and Linux figu
 
 ## Privacy
 
-There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and Apple's and Deezer's search for covers. Moving covers come from the album's public Apple Music page. Results are kept in a cache folder on your computer. Both kinds of lookup can be switched off in **Sources**. Once a day it asks GitHub whether there is a new version, unless you switch that off in **System**.
+There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and Apple's and Deezer's search for covers. Moving covers come from the album's public Apple Music page. When the playing version does not match the album's length, the title is searched on YouTube and the start of a fingerprint of the video goes to [SponsorBlock](https://sponsor.ajay.app), whose data is under CC BY-NC-SA 4.0. Results are kept in a cache folder on your computer. Both kinds of lookup can be switched off in **Sources**. Once a day it asks GitHub whether there is a new version, unless you switch that off in **System**.
 
 ## Known limits
 
@@ -151,6 +152,7 @@ There is no account, no tracking and no server of ours. To find lyrics and cover
 - macOS shows one player at a time, the one in Control Center.
 - Moving covers exist only for albums that have one on Apple Music. Windows N editions show the still cover, unless Microsoft's Media Feature Pack is installed.
 - Lyrics come from other people's services. Some songs have none, or only line-by-line timing.
+- Lo-fi and re-cut uploads without captions show the right cover, but their lyrics may be missing, because nothing says when each line is sung. You can still pick a source by hand and shift it.
 - Romanised text is worked out by rules, so a word can come out differently from how a singer would write it.
 
 ## Building and testing

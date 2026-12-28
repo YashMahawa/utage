@@ -1,0 +1,13 @@
+// Finds a song in a music catalogue from whatever a player calls it.
+#pragma once
+#include "lyrics.hpp"
+#include "net.hpp"
+
+namespace match {
+struct Reading { std::vector<std::string> titles, queries; std::string all, artist, album, exact; double length = 0; bool loose = false; };
+// Searches run in rounds, best question first; the last ones also take names that are only similar.
+Reading read(const TrackInfo& t);
+int fit(const Reading& r, const std::string& track, const std::string& by, const std::string& on, double length); // 0: another song
+size_t rounds(const Reading& r);
+void search(Reading& r, size_t round, BodyFn onBody); // main thread; lyrics and covers ask the same, so replies are shared
+}

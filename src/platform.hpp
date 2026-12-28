@@ -65,6 +65,7 @@ std::vector<Reading> japanese(const std::string& text);                         
 // ---- life cycle ----
 bool startAtLogin();
 void setStartAtLogin(bool on);
+bool iconShown();                             // macOS: the menu bar item is really there
 bool freshBackground();                                                        // return all graphics memory to the system
 bool reduceMotion();
 void trimMemory();                                                              // freed memory goes back to the system

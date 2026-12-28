@@ -61,6 +61,8 @@ private:
     float interludeProgress = -1, dotsLatched = 0, breakLeft = 0;
     double peekFrom = -10, peekUntil = -10;
     Glide column; Anim appear{0};
+    Anim leap{1}; double leapAt = -1; float leapWay = 0; // a long jump: out, across unseen, and in again
+    bool warm(int from, int to, double budget);           // draws letters into memory ahead of time; true when all are there
     float pace = 8.5f;                       // how briskly lines travel
     bool browsing = false;
     Glide browse;                            // where the reader scrolled to

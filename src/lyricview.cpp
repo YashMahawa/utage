@@ -319,7 +319,32 @@ void LyricView::update(Rect p, double pos, bool on, bool instant) {
     float restY = fb.y;
     for (int i = 0; i < focus; i++) restY += boxes[size_t(i)].dotsH.to - boxes[size_t(i)].dotsH.at();
     const float target = std::round((pane.h * S.anchor / 100 - (restY + (fb.height + fb.dotsH.to - fb.dotsH.at()) / 2)) * gfx.scale) / gfx.scale;
-    if (fresh) { column.set(target); fresh = false; appear.go(1, 1500, Ease::Linear); }
+    // Scrolling past a whole song is a blur and draws every line on the way. A long jump leaves in the
+    // direction it goes, waits until the new lines are ready, and arrives from the same side.
+    const float way = target - column.x;
+    if (!fresh && leapAt < 0 && !browsing && !Clock::reduce && std::fabs(way) > pane.h * 1.1f) {
+        leapAt = Clock::t; leapWay = way < 0 ? -1 : 1;
+        leap.go(0, 150, Ease::InOutSine);
+        column.to = column.x + leapWay * pane.h * 0.16f;
+        for (auto& b : boxes) { b.lag.to = 0; b.lag.wait = 0; }
+    }
+    if (leapAt >= 0) {
+        Clock::moving = true;
+        const double gone = Clock::t - leapAt;
+        const bool ready = warm(focus - 2, focus + 5, 0.004);
+        if (browsing || fresh) { leapAt = -1; leap.set(1); }
+        else if (gone >= 0.15 && (ready || gone > 0.4)) {
+            for (auto& b : boxes) { b.lag.set(0); b.dotsH.set(b.dotsH.to); b.scale.set(b.scale.to); b.shown.set(b.shown.to); b.blur.set(b.blur.to); }
+            place();
+            const Box& now = boxes[size_t(focus)];
+            const float rest = std::round((pane.h * S.anchor / 100 - (now.y + now.height / 2)) * gfx.scale) / gfx.scale;
+            column.set(rest - leapWay * pane.h * 0.22f); column.to = rest;
+            pace = 7.5f; leapAt = -1;
+            leap.go(1, 480, Ease::OutCubic);
+        } else column.step(9);
+    }
+    if (leapAt >= 0) {}
+    else if (fresh) { column.set(target); fresh = false; appear.go(1, 1500, Ease::Linear); }
     else if (moved && close && S.scroll == 1 && !browsing && !Clock::reduce) {
         // Cascade: the column is already there and each line follows a beat later.
         const float delta = column.x - target;
@@ -361,21 +386,27 @@ void LyricView::update(Rect p, double pos, bool on, bool instant) {
             if (std::fabs(w.glow - want) < 1e-4f && std::fabs(w.glowV) < 2e-3f) { w.glow = want; w.glowV = 0; }
         }
 
-    // Rasterise the next lines ahead of time, a sliver per frame.
+    warm(focus, focus + 5, 0.0015);
+}
+
+// Rasterising letters is the slow part of a new line, so it is done early, a sliver per frame.
+bool LyricView::warm(int from, int to, double budget) {
     const double t = now();
+    bool all = true;
     text.warming = true;
-    for (int i = focus; i < std::min(int(boxes.size()), focus + 5) && now() - t < 0.0015; i++) {
+    for (int i = std::max(0, from); all && i < std::min(int(boxes.size()), to); i++) {
         Box& b = boxes[size_t(i)];
-        for (Word& w : b.main.words) {
-            if (now() - t > 0.0015) break;
+        for (auto [bl, st] : {std::pair{&b.main, &style}, {&b.back, &small}}) for (Word& w : bl->words) {
+            if (now() - t > budget) { all = false; break; }
             for (auto& g : w.glyphs) {
-                text.glyph(g, style, pane.x + style.size * 0.4f + w.x, 0, white(1), white(1));
-                if ((w.stretched || S.glowOn) && S.glow > 0) text.glyph(g, style, 0, 0, white(1), white(1), Glow);
+                text.glyph(g, *st, pane.x + style.size * 0.4f + w.x, 0, white(1), white(1));
+                if ((w.stretched || S.glowOn) && S.glow > 0) text.glyph(g, *st, 0, 0, white(1), white(1), Glow);
             }
+            if (i <= focus && S.exitBlur > 0) for (auto& g : w.glyphs) for (int l : {Blur1, Blur2, Blur3}) text.glyph(g, *st, 0, 0, white(1), white(1), l);
         }
-        if (i == focus && S.exitBlur > 0) for (Word& w : b.main.words) for (auto& g : w.glyphs) for (int l : {Blur1, Blur2, Blur3}) { if (now() - t > 0.0015) break; text.glyph(g, style, 0, 0, white(1), white(1), l); }
     }
     text.warming = false;
+    return all;
 }
 
 float LyricView::progress(const Word& w) { return progressAt(w, w.stable); }
@@ -472,7 +503,7 @@ void LyricView::draw(float alpha) {
         const float top = clampf((vy + b.height * 0.5f) / (pane.h * 0.24f), 0, 1), bottom = smooth((pane.h - cover - vy) / (pane.h * 0.24f)) * (cover > 0 ? smooth((pane.h - cover - vy - b.height * 0.55f) / (b.height * 0.6f)) : 1);
         // Lines arrive one after another, outwards from the one being sung.
         const float late = std::min(0.62f, 0.075f * std::fabs(float(i - focus)) + (i < focus ? 0.03f : 0)), came = arrive >= 1.5f ? 1 : ease(Ease::Expo, (arrive - late) / 0.85f);
-        const float edge = alpha * top * top * bottom * std::min(1.f, came * 1.15f);
+        const float edge = alpha * leap.at() * top * top * bottom * std::min(1.f, came * 1.15f);
         if (edge <= 0.003f) continue;
         const float x = pane.x + pad, y = pane.y + vy + (1 - came) * style.size * (i < focus ? -0.9f : 1.5f), dotsH = b.dotsH.at(), a = edge * b.shown.at(), sc = b.scale.at();
         if (const float h = b.hover.at(); h > 0) gfx.rect({pane.x, y + dotsH - style.size * 0.08f, pane.w, b.height - dotsH - style.size * 0.12f}, style.size * 0.35f, white(0.07f * h * edge));

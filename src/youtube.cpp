@@ -1,0 +1,312 @@
+#include "youtube.hpp"
+#include "json.hpp"
+#include "match.hpp"
+#include "net.hpp"
+#include "updates.hpp"
+#include "util.hpp"
+#include <SDL3/SDL_process.h>
+#include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_timer.h>
+#include <algorithm>
+#include <cmath>
+
+namespace yt {
+std::string idOf(const std::string& url) {
+    size_t p = url.find("youtu.be/");
+    if (p != url.npos) p += 9;
+    else if (contains(url, "youtube.com") && ((p = url.find("?v=")) != url.npos || (p = url.find("&v=")) != url.npos)) p += 3;
+    else return {};
+    std::string id = url.substr(p, 11);
+    for (char c : id) if (!isalnum((unsigned char)c) && c != '-' && c != '_') return {};
+    return id.size() == 11 ? id : "";
+}
+
+// ---- which video ------------------------------------------------------------
+static std::string pick(const std::string& body, const TrackInfo& t) {
+    const Json reply = Json::parse(body);
+    const std::string want = lyr::normalise(lyr::searchTitle(t.title));
+    std::string best; int top = 0;
+    for (auto& section : reply["contents"]["twoColumnSearchResultsRenderer"]["primaryContents"]["sectionListRenderer"]["contents"].items)
+        for (auto& row : section["itemSectionRenderer"]["contents"].items) {
+            const Json& v = row["videoRenderer"];
+            const std::string id = v["videoId"].str(), title = lyr::normalise(lyr::searchTitle(v["title"]["runs"].at(0)["text"].str()));
+            double length = 0;
+            for (char c : v["lengthText"]["simpleText"].str() + ":") { static int part; if (c == ':') { length = length * 60 + part; part = 0; } else if (isdigit((unsigned char)c)) part = part * 10 + (c - '0'); }
+            // The length names the exact upload: the same song is there many times.
+            if (id.size() != 11 || title.empty() || std::fabs(length - t.length) > 1.6) continue;
+            const int score = title == want ? 3 : contains(title, want) || contains(want, title) ? 2 : 0;
+            if (score > top) { top = score; best = id; }
+        }
+    return best;
+}
+
+// ---- captions ---------------------------------------------------------------
+Lines parseCaptions(const std::string& body) {
+    const Json reply = Json::parse(body);
+    Lines out; size_t shout = 0, letters = 0;
+    for (auto& e : reply["events"].items) {
+        if (e["aAppend"].truth()) continue;
+        const double at = e["tStartMs"].num() / 1000;
+        std::string text; std::vector<Syllable> words;
+        for (auto& s : e["segs"].items) {
+            std::string w = s["utf8"].str();
+            for (char& c : w) if (c == '\n') c = ' ';
+            text += w;
+            if (!trim(w).empty()) words.push_back({at + s["tOffsetMs"].num() / 1000, 0, w});
+        }
+        // [Music], (applause), notes and speaker marks are not sung.
+        std::string clean; int depth = 0;
+        for (size_t i = 0; i < text.size();) {
+            const size_t from = i; const char32_t c = nextCode(text, i);
+            if (c == '[' || c == '(') depth++;
+            else if (c == ']' || c == ')') depth = std::max(0, depth - 1);
+            else if (!depth && c != 0x266A && c != 0x266B && c != '>') clean.append(text, from, i - from);
+        }
+        clean = squash(clean);
+        if (clean.empty() || clean == "-") continue;
+        for (char c : clean) if (isalpha((unsigned char)c)) { letters++; shout += isupper((unsigned char)c) != 0; }
+        LyricLine l; l.time = at; l.dur = e["dDurationMs"].num() / 1000; l.text = clean;
+        if (words.size() > 1 && clean == squash(text)) l.words = words;
+        if (!out.empty()) { auto& p = out.back(); if (p.text == l.text && l.time - p.time - p.dur < 0.1) { p.dur = l.time + l.dur - p.time; continue; } p.dur = std::min(p.dur, l.time - p.time); }
+        out.push_back(std::move(l));
+    }
+    if (letters && shout * 10 > letters * 8) for (auto& l : out) { // a whole song in capitals
+        l.text = lower(l.text); if (l.text[0] >= 'a' && l.text[0] <= 'z') l.text[0] -= 32;
+        for (size_t i = 0; i + 1 < l.text.size(); i++) if (l.text[i] == 'i' && (i == 0 || l.text[i - 1] == ' ') && (l.text[i + 1] == ' ' || l.text[i + 1] == '\'')) l.text[i] = 'I';
+        l.words.clear();
+    }
+    // Times of single words are only needed to line songs up; shown by line, captions look calm.
+    return out;
+}
+static std::string helper() { // yt-dlp, if this computer has it
+#ifdef _WIN32
+    const char* name = "yt-dlp.exe"; const char mark = ';';
+#else
+    const char* name = "yt-dlp"; const char mark = ':';
+#endif
+    std::string dirs = SDL_getenv("PATH") ? SDL_getenv("PATH") : "";
+#ifndef _WIN32 // apps started from the desktop get a short list
+    dirs += ":/opt/homebrew/bin:/usr/local/bin";
+    if (const char* home = SDL_getenv("HOME")) dirs += std::string(":") + home + "/.local/bin";
+#endif
+    std::istringstream in(dirs); std::error_code ec;
+    for (std::string d; std::getline(in, d, mark);) if (!d.empty() && fs::exists(fs::path(d) / name, ec)) return (fs::path(d) / name).string();
+    return {};
+}
+static std::string run(const std::vector<std::string>& args, double limit) {
+    std::vector<const char*> a; for (auto& s : args) a.push_back(s.c_str()); a.push_back(nullptr);
+    const SDL_PropertiesID p = SDL_CreateProperties();
+    SDL_SetPointerProperty(p, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, a.data());
+    SDL_SetNumberProperty(p, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetNumberProperty(p, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+#ifdef _WIN32
+    SDL_SetBooleanProperty(p, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true); // no console window
+#endif
+    SDL_Process* child = SDL_CreateProcessWithProperties(p);
+    SDL_DestroyProperties(p);
+    if (!child) return {};
+    std::string out; char b[16384];
+    SDL_IOStream* io = SDL_GetProcessOutput(child);
+    const double until = now() + limit;
+    bool whole = false;
+    while (io && now() < until && !net::stopping() && out.size() < (64u << 20)) {
+        const size_t n = SDL_ReadIO(io, b, sizeof b);
+        if (n) { out.append(b, n); continue; }
+        if (SDL_GetIOStatus(io) != SDL_IO_STATUS_NOT_READY) { whole = true; break; }
+        SDL_Delay(15);
+    }
+    if (!whole) SDL_KillProcess(child, true);
+    SDL_DestroyProcess(child);
+    return whole ? out : "";
+}
+// The song in its own language first: written captions, then the ones YouTube hears. When nothing says which
+// language that is, a few are taken, and the words of the song decide.
+struct Tracks { std::vector<std::string> urls; bool own = false; };
+static Tracks captionUrls(const std::string& info) {
+    const Json v = Json::parse(info);
+    auto url = [](const Json& list) { for (auto& f : list.items) if (f["ext"].str() == "json3") return f["url"].str(); return std::string(); };
+    const auto &written = v["subtitles"].fields, &heard = v["automatic_captions"].fields;
+    std::string own = v["language"].str().substr(0, 2);
+    for (auto& [k, f] : heard) if (own.empty() && k.ends_with("-orig")) own = k.substr(0, 2);
+    for (auto& [k, f] : written) if (own.empty() && k.ends_with("-Latn")) own = k.substr(0, 2); // spelled out for people who cannot read it
+    Tracks t;
+    auto add = [&](const Json& f) { if (const auto u = url(f); !u.rfind("https://", 0) && t.urls.size() < 4 && std::find(t.urls.begin(), t.urls.end(), u) == t.urls.end()) t.urls.push_back(u); };
+    if (!own.empty()) for (auto& [k, f] : written) if (k.rfind(own, 0) == 0) add(f);
+    if (!own.empty() && t.urls.empty()) for (auto& [k, f] : heard) if (k == own + "-orig" || k == own) add(f);
+    t.own = !t.urls.empty();
+    if (t.own) return t;
+    for (const char* lang : {"en", "hi", "pa", "es", "ko", "ja"}) for (auto& [k, f] : written) if (k.rfind(lang, 0) == 0) add(f);
+    for (auto& [k, f] : written) if (k != "live_chat") add(f);
+    t.own = written.size() - written.count("live_chat") == 1;
+    return t;
+}
+
+static void inspect(const std::string& id, std::function<void(Video)> done) {
+    struct Both { Video v; int left = 2; };
+    auto both = std::make_shared<Both>(); both->v.id = id;
+    auto part = [both, done] { if (!--both->left) done(both->v); };
+    // SponsorBlock: people mark where a video is not music. Only the start of a fingerprint of the video is sent.
+    net::get("https://sponsor.ajay.app/api/skipSegments/" + updates::sha256(id).substr(0, 4) + "?category=music_offtopic", 6000, [=](std::string b) -> MainFn {
+        std::vector<std::pair<double, double>> quiet;
+        const Json reply = Json::parse(b);
+        for (auto& v : reply.items) if (v["videoID"].str() == id) for (auto& s : v["segments"].items)
+            if (const double from = s["segment"].at(0).num(), to = s["segment"].at(1).num(); to - from > 0.5) quiet.push_back({from, to});
+        std::sort(quiet.begin(), quiet.end());
+        for (size_t i = 1; i < quiet.size();) if (quiet[i].first <= quiet[i - 1].second) { quiet[i - 1].second = std::max(quiet[i - 1].second, quiet[i].second); quiet.erase(quiet.begin() + long(i)); } else i++;
+        return [=] { both->v.quiet = quiet; part(); };
+    });
+    net::work([=]() -> MainFn {
+        Tracks t;
+        if (const auto tool = helper(); !tool.empty())
+            t = captionUrls(run({tool, "--ignore-config", "--no-warnings", "--socket-timeout", "8", "--no-check-formats", "--ignore-no-formats-error", "--skip-download", "--extractor-args", "youtube:skip=hls,dash", "--dump-single-json", "https://www.youtube.com/watch?v=" + id}, 25));
+        return [=] {
+            both->v.own = t.own; both->v.captions.resize(t.urls.size()); both->left += int(t.urls.size());
+            for (size_t i = 0; i < t.urls.size(); i++) net::get(t.urls[i], 9000, [=](std::string b) -> MainFn { return [=, l = parseCaptions(b)] { both->v.captions[i] = l; part(); }; });
+            part();
+        };
+    });
+}
+void look(const TrackInfo& t, std::function<void(Video)> done) {
+    if (const auto id = idOf(t.url); !id.empty()) return inspect(id, done);
+    if (t.length <= 0) return done({});
+    Json client, context, ask;
+    client.set("clientName", std::string("WEB")); client.set("clientVersion", std::string("2.20261201.00.00")); client.set("hl", std::string("en"));
+    context.set("client", client); ask.set("context", context); ask.set("query", squash(t.title + " " + (contains(lower(t.title), lower(t.artist)) ? "" : t.artist)));
+    net::post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", ask.dump(), 8000, [=](std::string b) -> MainFn {
+        const std::string id = pick(b, t);
+        return [=] { if (id.empty()) done({}); else inspect(id, done); };
+    });
+}
+
+// ---- lining up --------------------------------------------------------------
+namespace {
+struct Word { std::string text; double at; size_t line; };
+std::vector<Word> wordsOf(const Lines& lines) {
+    std::vector<Word> out;
+    for (size_t i = 0; i < lines.size(); i++) {
+        auto& l = lines[i];
+        std::vector<std::string> w; std::istringstream in(lyr::normalise(l.text));
+        for (std::string s; in >> s;) w.push_back(s);
+        const double dur = std::min(l.dur > 0 ? l.dur : 3.0, 0.6 * double(w.size()));
+        for (size_t k = 0; k < w.size(); k++) out.push_back({w[k], l.words.size() == w.size() ? l.words[k].time : l.time + dur * double(k) / double(w.size()), i});
+    }
+    return out;
+}
+double middle(std::vector<double> v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; }
+constexpr double kCut = -1e9;
+void move(LyricLine& l, double d) { l.time += d; for (auto& w : l.words) w.time += d; for (auto& w : l.bgWords) w.time += d; }
+
+void stretch(LyricLine& l, double k, double b) { l.time = l.time * k + b; l.dur *= k; for (auto* v : {&l.words, &l.bgWords}) for (auto& w : *v) { w.time = w.time * k + b; w.dur *= k; } }
+
+// The longest run of words both share, in order, says how far each line has to move.
+bool byCaptions(Lines& lines, const Lines& captions) {
+    const auto a = wordsOf(lines), b = wordsOf(captions);
+    if (a.size() < 12 || b.size() < 12 || a.size() > 3000 || b.size() > 3000) return false;
+    const size_t w = b.size() + 1;
+    std::vector<uint16_t> best((a.size() + 1) * w);
+    for (size_t i = a.size(); i--;) for (size_t j = b.size(); j--;)
+        best[i * w + j] = a[i].text == b[j].text ? uint16_t(best[(i + 1) * w + j + 1] + 1) : std::max(best[(i + 1) * w + j], best[i * w + j + 1]);
+    std::vector<std::vector<double>> off(lines.size());
+    for (size_t i = 0, j = 0; i < a.size() && j < b.size();)
+        if (a[i].text == b[j].text) { off[a[i].line].push_back(b[j].at - a[i].at); i++; j++; }
+        else if (best[(i + 1) * w + j] >= best[i * w + j + 1]) i++; else j++;
+    struct Known { size_t line; double by; };
+    std::vector<Known> known; std::vector<size_t> count(lines.size());
+    for (auto& x : a) count[x.line]++;
+    for (size_t i = 0; i < lines.size(); i++) if (off[i].size() >= 2 && off[i].size() * 2 >= count[i]) known.push_back({i, middle(off[i])});
+    if (known.size() < 4 || known.size() * 5 < std::min(lines.size(), captions.size()) * 2) return false;
+    // Captions are placed by hand and wobble. Lines that moved about as far moved together; one that
+    // disagrees with both sides is a word matched in the wrong place.
+    std::vector<Known> steady;
+    for (size_t i = 0; i < known.size(); i++) {
+        std::vector<double> near;
+        for (size_t k = i < 2 ? 0 : i - 2; k < std::min(known.size(), i + 3); k++) near.push_back(known[k].by);
+        size_t agree = 0; for (double d : near) agree += std::fabs(d - known[i].by) < 1.5;
+        if (agree >= 2) steady.push_back(known[i]);
+    }
+    if (steady.empty()) return false;
+    // A slowed or sped-up version moves away steadily instead of in jumps.
+    std::vector<double> slopes;
+    for (size_t i = 0; i < steady.size(); i++) for (size_t k = i + 1; k < steady.size(); k++)
+        if (const double d = lines[steady[k].line].time - lines[steady[i].line].time; d > 20) slopes.push_back((steady[k].by - steady[i].by) / d);
+    if (slopes.size() > 10) if (const double a = middle(slopes); std::fabs(a) > 0.012 && a > -0.4 && a < 0.7) {
+        std::vector<double> rest, miss;
+        for (auto& k : steady) rest.push_back(k.by - a * lines[k.line].time);
+        const double b = middle(rest);
+        for (double r : rest) miss.push_back(std::fabs(r - b));
+        if (middle(miss) < 0.6) { for (auto& l : lines) stretch(l, 1 + a, b); return true; }
+    }
+    std::vector<double> by(lines.size(), 0); std::vector<bool> set(lines.size());
+    for (size_t i = 0; i < steady.size();) {
+        size_t e = i + 1; std::vector<double> group{steady[i].by};
+        while (e < steady.size() && std::fabs(steady[e].by - middle(group)) < 1.5) group.push_back(steady[e++].by);
+        const double d = middle(group);
+        for (size_t l = steady[i].line; l <= steady[e - 1].line; l++) { by[l] = d; set[l] = true; }
+        i = e;
+    }
+    double last = by[steady[0].line];
+    for (size_t i = 0; i < lines.size(); i++) {
+        if (set[i]) last = by[i];
+        else { // nobody sings it here, and the next part comes earlier than it should: the video leaves it out
+            size_t n = i; while (n < lines.size() && !set[n]) n++;
+            const double here = lines[i].time + last;
+            const bool shown = std::any_of(captions.begin(), captions.end(), [&](auto& c) { return std::fabs(c.time - here) < 1; });
+            if (n < lines.size() && i > steady[0].line && by[n] < last - 2 && !(shown && here + 1 < lines[n].time + by[n])) { lines[i].time = kCut; continue; }
+        }
+        move(lines[i], last);
+    }
+    return true;
+}
+// Translated captions share no words with the song, but they still appear when each line is sung.
+bool byMoments(Lines& lines, const Lines& captions, double videoLength) {
+    if (lines.size() < 10 || captions.size() < 10) return false;
+    auto hits = [&](double d, double* off) {
+        size_t n = 0; double sum = 0;
+        for (auto& c : captions) {
+            double near = 9; for (auto& l : lines) if (const double e = c.time - l.time - d; std::fabs(e) < std::fabs(near)) near = e;
+            if (std::fabs(near) < 0.7) { n++; sum += near; }
+        }
+        if (off) *off = n ? sum / double(n) : 0;
+        return n;
+    };
+    double best = 0; size_t top = hits(0, nullptr);
+    for (size_t c = 0; c < std::min<size_t>(8, captions.size()); c++) for (auto& l : lines)
+        if (const double d = captions[c].time - l.time; std::fabs(d) < videoLength / 2) if (const size_t n = hits(d, nullptr); n > top) { top = n; best = d; }
+    if (top < 8 || top * 10 < captions.size() * 7) return false;
+    double fine = 0; hits(best, &fine);
+    for (auto& l : lines) move(l, best + fine);
+    return true;
+}
+}
+bool align(Lines& lines, double length, const Video& v, double videoLength, const std::string& name) {
+    if (lines.empty()) return false;
+    Lines moved = lines;
+    bool ok = false;
+    for (auto& c : v.captions) if (!ok) ok = byCaptions(moved, c);
+    if (!ok && !v.captions.empty()) { // the same words in another script
+        const Lines was = lyr::romanised(lines, true);
+        for (auto& c : v.captions) if (Lines a = was; !ok && a.size() == lines.size() && byCaptions(a, lyr::romanised(c, true))) { for (size_t i = 0; i < a.size(); i++) if (a[i].time == kCut) moved[i].time = kCut; else move(moved[i], a[i].time - was[i].time); ok = true; }
+    }
+    for (auto& c : v.captions) if (!ok) ok = byMoments(moved, c, videoLength);
+    if (!ok && !v.quiet.empty() && length > 0) {
+        double silent = 0; for (auto& [from, to] : v.quiet) silent += to - from;
+        const double left = videoLength - silent - length; // what nobody marked
+        if (left < -5 || left > 25) return false;
+        for (auto& l : moved) { double d = 0; for (auto& [from, to] : v.quiet) if (from <= l.time + d + 0.3) d += to - from; move(l, d); }
+        ok = true;
+    }
+    if (!ok && length > 0) { // nothing to listen to, but the name says how the speed changed
+        const std::string n = lower(name); const double k = videoLength / length;
+        const bool slow = contains(n, "slowed") || contains(n, "reverb"), fast = contains(n, "sped up") || contains(n, "nightcore") || contains(n, "speed up");
+        if ((slow && k > 1.02 && k < 1.5) || (fast && k < 0.98 && k > 0.6)) { for (auto& l : moved) stretch(l, k, 0); ok = true; }
+    }
+    if (!ok) return false;
+    std::erase_if(moved, [](auto& l) { return l.time == kCut; });
+    for (size_t i = 1; i < moved.size(); i++) if (moved[i].time < moved[i - 1].time - 0.05) return false;
+    while (!moved.empty() && moved.back().time > videoLength) moved.pop_back(); // the video fades out early
+    if (moved.size() * 3 < lines.size()) return false;
+    for (size_t i = 0; i + 1 < moved.size(); i++) if (moved[i].words.empty() && moved[i].dur > 0) moved[i].dur = std::min(moved[i].dur, std::max(0.2, moved[i + 1].time - moved[i].time));
+    lines = std::move(moved);
+    return true;
+}
+}

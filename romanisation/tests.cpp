@@ -6,8 +6,8 @@ int main() {
     using utage::romanize;
     assert(romanize("hello 😌 café") == "hello 😌 café");
     assert(romanize("सत्य मंत्र") == "Satya mantra");
-    assert(romanize("नमस्ते दुनिया") == "Namaste duniyaa");
-    assert(romanize("मेरा दिल") == "Meraa dil");
+    assert(romanize("नमस्ते दुनिया") == "Namaste duniya");
+    assert(romanize("मेरा दिल") == "Mera dil");
     auto parts = utage::romanize_segments({"म", "ेरा ", "दिल"});
     assert(parts.size() == 3);
     assert(parts[0] + parts[1] + parts[2] == romanize("मेरा दिल"));

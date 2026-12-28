@@ -6,6 +6,7 @@
 #include "platform.hpp"
 #include "updates.hpp"
 #include <SDL3/SDL.h>
+#include <thread>
 #include <SDL3/SDL_main.h>
 #include <condition_variable>
 #include <mutex>
@@ -126,6 +127,7 @@ struct Shell {
     }
     void show() {
         if (showing) return;
+        askedOpen = now();
         if (!startVideo()) return;
         if (!overlay) { look(); overlay = plat::openOverlay(int(S.screen)); fresh = 6; }
         if (overlay && !startGl(overlay) && again) { again = false; plat::closeOverlay(overlay); overlay = plat::openOverlay(int(S.screen)); }
@@ -140,6 +142,7 @@ struct Shell {
         showing = true;
         scene->open();
     }
+    double askedOpen = 0; bool rest = false;
     int fresh = 0; // first pictures of a new overlay
     void hide() { if (showing) { showing = false; scene->close(); SDL_ShowCursor(); } }
     void openWindow() {
@@ -228,7 +231,7 @@ struct Shell {
         SDL_GL_SwapWindow(w);
         plat::afterFrame(w);
         // The first pictures prepare the graphics and can take longer than the opening itself, which must still be seen.
-        if (w == overlay && showing && fresh) { fresh--; if (now() - start > 0.05) { Clock::t = now(); lastFrame = 0; scene->reopen(); } }
+        if (w == overlay && showing && fresh) { fresh--; if (now() - start > 0.05 && now() - askedOpen < 0.7) { Clock::t = now(); lastFrame = 0; scene->reopen(); } }
         trace[traceAt] = {start, at, spent, now() - start - spent, w == overlay ? double(scene->lyricOffset()) : 0}; traceAt = (traceAt + 1) % trace.size();
         if (++frames, start - fpsAt >= 1) { fps = frames / (start - fpsAt); frames = 0; fpsAt = start; }
         if (overlay && !showing && scene->closed()) {
@@ -348,12 +351,29 @@ int main(int argc, char** argv) {
         puts(lyr::romanised({l}, true)[0].text.c_str());
         return 0;
     }
+    if (argc >= 4 && std::string_view(argv[1]) == "--cover") { // which cover a song would get; a reply on stdin is judged, without one the searches are printed
+        TrackInfo t; t.title = argv[2]; t.artist = argv[3]; t.length = argc > 4 ? atof(argv[4]) : 0;
+        std::string body; if (argc > 5) for (char b[4096]; const size_t n = fread(b, 1, sizeof b, stdin);) body.append(b, n);
+        coverReport(t, body, argc > 5 ? size_t(atoi(argv[5])) : 0);
+        return 0;
+    }
+    if (argc == 5 && std::string_view(argv[1]) == "--lyrics") { // the whole search for one song: "title" "artist" seconds
+        loadSettings(); S.romanise = 0;
+        TrackInfo t; t.title = argv[2]; t.artist = argv[3]; t.length = atof(argv[4]);
+        app.lyrics.track(t);
+        for (const double until = now() + 50; now() < until;) { drain(); lyricTick(app.lyrics); if (app.lyrics.settled()) break; std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        const LyricSource* c = app.lyrics.current();
+        printf("%zu sources, shown: %s (%.0f s)\n", app.lyrics.sources.size(), c ? c->name.c_str() : "none", c ? c->length : 0);
+        for (auto& l : app.lyrics.lines) printf("%7.2f %5.2f  %s\n", l.time, l.dur, l.text.c_str());
+        net::stop();
+        return 0;
+    }
     std::string cmd = "settings";
     if (argc > 1) {
         cmd = argv[1];
         while (!cmd.empty() && cmd[0] == '-') cmd.erase(0, 1);
         if (cmd == "version") { printf("%s %s\n", kName, kVersion); return 0; }
-        static const std::vector<std::string> known{"toggle", "show", "hide", "background", "status", "trace", "quit", "settings", "update", "next", "previous", "play-pause"};
+        static const std::vector<std::string> known{"toggle", "show", "hide", "background", "status", "trace", "quit", "settings", "update", "rest", "next", "previous", "play-pause"};
         if (std::find(known.begin(), known.end(), cmd) == known.end()) { fputs(help, cmd == "help" || cmd == "h" ? stdout : stderr); return cmd == "help" || cmd == "h" ? 0 : 2; }
     }
     if (cmd == "settings" && argc > 2) cmd = std::string("page ") + argv[2];
@@ -374,6 +394,7 @@ int main(int argc, char** argv) {
         else if (c == "previous") media::previous(app.player.id);
         else if (c == "play-pause") app.toggle();
         else if (c == "update") { if (!updates::possible()) return "This copy was not installed from a download, so it does not update itself"; updates::now(); return updates::help(); }
+        else if (c == "rest") { if (shell.window || shell.overlay) return "Utage is open"; shell.rest = true; } // give the memory back now instead of in a while
         else if (c == "quit") shell.quit = true;
         else if (c == "trace") { // recent frames: start, shown time, work, swap, lyric position
             std::string o;
@@ -388,6 +409,9 @@ int main(int argc, char** argv) {
             j.set("lyrics", double(app.lyrics.lines.size())); j.set("source", app.lyrics.selected); j.set("cover", app.art.cover != nullptr); j.set("video", !app.art.video.empty()); j.set("moving", shell.scene && shell.scene->moving()); j.set("cover_changes", double(shell.scene ? shell.scene->swaps : 0));
             j.set("fps", shell.fps); j.set("frame_ms", shell.cpu * 1000); j.set("gpu_ms", double(shell.gfx ? shell.gfx->gpuMs : 0)); j.set("worst_ms", shell.worst * 1000); shell.worst = 0;
             j.set("draw_calls", double(shell.gfx ? shell.gfx->calls : 0)); j.set("quads", double(shell.gfx ? shell.gfx->instances : 0));
+#ifdef __APPLE__
+            j.set("menu_icon", plat::iconShown());
+#endif
             j.set("memory_mb", double(plat::residentMemory()) / 1048576);
             return j.dump();
         }
@@ -429,6 +453,7 @@ int main(int argc, char** argv) {
             while (SDL_PollEvent(&e)) shell.handle(e);
             if (shell.visible()) { shell.frame(); drew = true; }
         } else {
+            if (shell.rest) { shell.rest = false; drew = true; shell.hiddenAt = -1e9; }
             const bool idle = drew && !shell.window && !shell.overlay;
             const double left = idle ? shell.hiddenAt + S.keepReady - now() : 1;
             if (idle && left <= 0 && !app.settingsDirty) { drew = false; if (!plat::restarts()) shell.release(); else { media::stop(); net::stop(); plat::freshBackground(); shell.quit = true; } }

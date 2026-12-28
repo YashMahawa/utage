@@ -4,6 +4,7 @@
 #include "util.hpp"
 
 namespace updates {
+std::string sha256(const std::string& s);
 enum class Stage { Idle, Checking, Current, Loading, Ready, Failed };
 struct State { Stage stage = Stage::Idle; std::string version; int percent = 0; std::string problem; };
 extern State state;

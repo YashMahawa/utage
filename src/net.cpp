@@ -10,7 +10,7 @@
 
 namespace net {
 namespace {
-struct Job { std::string url, body; int timeout; BodyFn fn; std::vector<std::string> headers; curl_slist* list = nullptr; std::function<void(int)> progress; int percent = 0; };
+struct Job { std::string url, body; int timeout; BodyFn fn; std::vector<std::string> headers; curl_slist* list = nullptr; std::function<void(int)> progress; int percent = 0; std::string send; };
 constexpr size_t kMaxBody = 48u << 20;
 
 struct Http {
@@ -53,6 +53,7 @@ struct Http {
                 if (roots) curl_easy_setopt(e, CURLOPT_CAINFO, roots);
 #endif
                 for (auto& h : j->headers) j->list = curl_slist_append(j->list, h.c_str());
+                if (!j->send.empty()) { curl_easy_setopt(e, CURLOPT_POSTFIELDSIZE, long(j->send.size())); curl_easy_setopt(e, CURLOPT_POSTFIELDS, j->send.c_str()); }
                 if (j->list) curl_easy_setopt(e, CURLOPT_HTTPHEADER, j->list);
                 curl_easy_setopt(e, CURLOPT_WRITEDATA, j);
                 curl_easy_setopt(e, CURLOPT_WRITEFUNCTION, +[](char* p, size_t s, size_t n, void* u) -> size_t {
@@ -123,11 +124,14 @@ Http http;
 Worker worker;
 }
 
-void get(const std::string& url, int timeoutMs, BodyFn fn, std::vector<std::string> headers, std::function<void(int)> progress) {
-    { std::lock_guard l(http.m); http.queue.push_back(new Job{url, {}, timeoutMs, std::move(fn), std::move(headers), nullptr, std::move(progress)}); }
+static void add(Job* j) {
+    { std::lock_guard l(http.m); http.queue.push_back(j); }
     if (!http.thread.joinable()) http.thread = std::thread([] { http.loop(); });
     if (CURLM* m = http.multi) curl_multi_wakeup(m);
 }
+void get(const std::string& url, int timeoutMs, BodyFn fn, std::vector<std::string> headers, std::function<void(int)> progress) { add(new Job{url, {}, timeoutMs, std::move(fn), std::move(headers), nullptr, std::move(progress), 0, {}}); }
+void post(const std::string& url, const std::string& json, int timeoutMs, BodyFn fn) { add(new Job{url, {}, timeoutMs, std::move(fn), {"Content-Type: application/json"}, nullptr, {}, 0, json}); }
+bool stopping() { return http.quit; }
 void work(std::function<MainFn()> job) {
     std::lock_guard l(worker.m);
     worker.queue.push_back(std::move(job));
