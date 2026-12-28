@@ -12,6 +12,7 @@ constexpr const char* kName = "Utage";
 constexpr const char* kVersion = UTAGE_VERSION;
 
 struct App {
+    App();
     LyricStore lyrics;
     ArtStore art;
     Player player;                 // the active one; empty id when nothing plays
@@ -28,11 +29,13 @@ struct App {
     bool idle() const { return player.id.empty() || (player.title.empty() && player.artist.empty()); }
     void seek(double s);
     void toggle();
-    void saveTiming();             // timing corrections are remembered per song
+    void saveTiming();             // timing corrections are remembered per song and source
     void touchSettings() { settingsDirty = true; settingsAt = now(); }
-private:
-    std::string trackKey, songKey;
+    std::string songKey, timingSource;
     void loadTiming();
+    void sourceShown();            // each source brings its own timing correction
+private:
+    std::string trackKey;
     mutable double slew = 0, slewAt = 0;
     double gapAt = -1, gapPos = 0; // players often go blank for a moment between songs
     double seekTarget = -1, seekAt = 0;

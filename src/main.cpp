@@ -358,6 +358,21 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc >= 3 && std::string_view(argv[1]) == "--tune") { tuneReport(argc - 2, argv + 2); return 0; } // saved lyrics: is anything moved, and does damage get repaired
+    if (argc >= 5 && std::string_view(argv[1]) == "--dial") { // the ruler: "title" "artist" seconds [source=seconds | source | reset | play]…
+        loadSettings(); S.romanise = 0;
+        auto wait = [] { for (const double until = now() + 25; now() < until;) { drain(); lyricTick(app.lyrics); if (app.lyrics.settled()) break; std::this_thread::sleep_for(std::chrono::milliseconds(10)); } drain(); };
+        auto play = [&](const char* title) { app.saveTiming(); app.player.title = title; app.player.artist = argv[3]; app.player.length = atof(argv[4]); app.loadTiming(); app.lyrics.track({title, argv[3], "", "", app.player.length}); app.sourceShown(); wait(); };
+        auto tell = [](const char* what) { const auto* c = app.lyrics.current(); printf("%-18s %-13s dial %+.1f  first line %7.2f%s\n", what, app.timingSource.c_str(), double(S.offset), app.lyrics.lines.empty() ? -1 : app.lyrics.lines[0].time, c && c->fitted ? "  fitted" : ""); };
+        play(argv[2]); tell("open");
+        for (int i = 5; i < argc; i++) {
+            const std::string a = argv[i]; const size_t eq = a.find('=');
+            if (a == "play") { play("something else"); play(argv[2]); }
+            else if (a == "reload") { app.lyrics.refetch(); wait(); }
+            else { app.lyrics.select(a.substr(0, eq), true); wait(); if (eq != a.npos) { S.offset = float(atof(a.c_str() + eq + 1)); app.saveTiming(); } }
+            tell(argv[i]);
+        }
+        net::stop(); return 0;
+    }
     if (argc >= 6 && std::string_view(argv[1]) == "--captions") { loadSettings(); captionReport(argv[2], argv[3], atof(argv[4]), argv[5]); net::stop(); return 0; }
     if (argc >= 5 && std::string_view(argv[1]) == "--lyrics") { // the whole search for one song: "title" "artist" seconds ["album"]
         loadSettings(); if (argc < 7) S.romanise = 0; // a seventh word keeps the spelling settings

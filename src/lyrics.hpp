@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <set>
@@ -22,6 +23,7 @@ struct LyricSource {
     double length = 0, lastEnd = 0;
     int rank = 0;
     size_t skip = 0;                   // title and credit lines before the singing
+    bool fitted = false;               // moved to where the video's captions hear it
     bool wrong = false;                // another song, judging by the other sources
     Lines lines;                       // original script, seconds
     Lines tuned;                       // the same words moved to where the other sources agree they are sung
@@ -55,6 +57,8 @@ public:
     Lines lines;                       // what is on screen
     int revision = 0;
     std::function<void()> changed;
+    std::string onScreen;              // the source `lines` came from
+    std::function<bool(const LyricSource&)> held; // the reader set its timing by hand, on top of what it is now
 
     void track(const TrackInfo& t);
     void select(const std::string& id, bool byUser);
@@ -86,6 +90,7 @@ private:
     void recognise(int req, size_t round);
     void watchVideo(int req, bool fits = false); // follow the cuts of a music video; fits: only make sure
     void reconsider();
+    bool byHand() const { return held && std::any_of(sources.begin(), sources.end(), held); }
     bool drifted(const LyricSource& s) const;
     void show(const LyricSource& s);
     size_t skipOf(const LyricSource& s) const;

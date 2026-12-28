@@ -608,7 +608,7 @@ bool LyricStore::drifted(const LyricSource& s) const {
     return s.lastEnd > 0 && s.lastEnd - info.length > 15;
 }
 
-void LyricStore::clear() { album = {}; recognised = timed = watching = asked = plain = led = checked = false; sources.clear(); selected.clear(); lines.clear(); pinned = false; shownAt = 0; queried = 0; showing++; revision++; }
+void LyricStore::clear() { album = {}; recognised = timed = watching = asked = plain = led = checked = false; sources.clear(); selected.clear(); lines.clear(); onScreen.clear(); pinned = false; shownAt = 0; queried = 0; showing++; revision++; }
 
 void LyricStore::track(const TrackInfo& t) {
     TrackInfo n = t;
@@ -795,9 +795,11 @@ void LyricStore::unanswered(int req) {
     watching = false;
     // A few seconds more or less than the album version are usually a scene without music.
     auto off = [&](const LyricSource& s) { const double l = s.length > 0 ? s.length : album.length; return s.id != "local" && s.id != "youtube" && l > 0 && std::fabs(l - info.length) > 3; };
+    // A timing the reader set by hand is left alone, or it would be moved twice.
+    if (byHand()) return;
     if (!timed && info.length > 0 && info.length < 1200 && (!good ? sources.empty() ? S.youtube > 0.5f : true : c && off(*c))) { timed = true; watchVideo(req); }
-    // The right length says little about when the words are sung. A timing the reader set by hand is left alone.
-    else if (!timed && !checked && good && c && S.online && std::fabs(S.offset) < 0.05f && info.length > 0 && info.length < 1200 && (info.album.empty() || !yt::idOf(info.url).empty() || match::read(named()).channel)) { timed = true; watchVideo(req, true); }
+    // The right length says little about when the words are sung.
+    else if (!timed && !checked && good && c && S.online && info.length > 0 && info.length < 1200 && (info.album.empty() || !yt::idOf(info.url).empty() || match::read(named()).channel)) { timed = true; watchVideo(req, true); }
 }
 void LyricStore::recognise(int req, size_t round) {
     const match::Reading want = match::read(named(), round);
@@ -830,18 +832,18 @@ void LyricStore::watchVideo(int req, bool fits) {
                 const double own = s.length > 0 ? s.length : studio;
                 if (fits) {
                     if (s.id == "local" || s.id == "youtube" || (s.length > 0 && std::fabs(s.length - length) > 3) || !yt::correct(s.lines, own > 0 ? own : length, v, length)) continue;
-                    s.length = length; s.lastEnd = s.lines.back().time + s.lines.back().dur; any = true; moved.push_back(s.id);
+                    s.length = length; s.lastEnd = s.lines.back().time + s.lines.back().dur; s.fitted = any = true; moved.push_back(s.id);
                     continue;
                 }
                 if (s.id == "local" || s.id == "youtube" || own <= 0 || own < length * 0.5 || std::fabs(own - length) <= 3 || !yt::align(s.lines, own, v, length, name)) continue;
-                s.length = length; s.lastEnd = s.lines.back().time + s.lines.back().dur; any = true; moved.push_back(s.id);
+                s.length = length; s.lastEnd = s.lines.back().time + s.lines.back().dur; s.fitted = any = true; moved.push_back(s.id);
             }
             return [=, this, all = std::move(all)]() mutable {
                 if (req != request) return;
                 watching = loading = false;
                 const bool noted = fits && v.answered && !checked;
                 if (noted) checked = true;
-                if (std::fabs(S.offset) >= 0.05f && fits) return; // moved by hand meanwhile
+                if (byHand()) return; // set meanwhile
                 if (any) { sources = std::move(all); inspect(); tune(); }
                 if (S.youtube > 0.5f && v.own && !v.captions.empty() && v.captions[0].size() >= 4 && sources.empty()) {
                     LyricSource s{.id = "youtube", .name = nameOf("youtube"), .length = info.length, .lastEnd = v.captions[0].back().time, .rank = rankFor("youtube", false), .lines = v.captions[0]};
@@ -898,13 +900,13 @@ void LyricStore::show(const LyricSource& src) {
     const int turn = ++showing; // only a later choice or another song replaces this one; a search that goes on does not
     const Lines& from = S.alignWords > 0.5f && !src.tuned.empty() ? src.tuned : src.lines;
     Lines sung(from.begin() + long(shownSkip), from.end());
-    if (!S.romanise) { lines = std::move(sung); revision++; if (changed) changed(); return; }
+    if (!S.romanise) { lines = std::move(sung); onScreen = src.id; revision++; if (changed) changed(); return; }
     // Transliteration loads ICU rules, so it stays off the render thread.
-    net::work([=, this, l = std::move(sung), hindi = S.hindi != 0]() mutable -> MainFn {
+    net::work([=, this, id = src.id, l = std::move(sung), hindi = S.hindi != 0]() mutable -> MainFn {
         l = lyr::romanised(std::move(l), hindi);
         return [=, this, l = std::move(l)]() mutable {
             if (turn != showing) return;
-            lines = std::move(l); revision++;
+            lines = std::move(l); onScreen = id; revision++;
             if (changed) changed();
         };
     });
@@ -949,7 +951,7 @@ void LyricStore::save() {
     Json list = Json::array();
     for (auto& s : sources) {
         if (s.id == "local") continue;
-        Json o; o.set("id", s.id); o.set("length", s.length);
+        Json o; o.set("id", s.id); o.set("length", s.length); if (s.fitted) o.set("fitted", true);
         Json rowsJ = Json::array();
         for (auto& l : s.lines) {
             Json r; r.set("t", l.time); r.set("d", l.dur); r.set("x", l.text);
@@ -969,6 +971,8 @@ std::vector<LyricSource> sourcesFrom(const Json& j) {
     for (auto& o : j["sources"].items) {
         LyricSource s;
         s.id = o["id"].str(); s.name = nameOf(s.id); s.length = o["length"].num();
+        // Before 0.1.3 only the length told that the lines had been moved.
+        const double album = j["song"]["length"].num(); s.fitted = o["fitted"].truth() || (album > 0 && s.length > 0 && std::fabs(s.length - album) > 3);
         for (auto& r : o["lines"].items) {
             LyricLine l;
             l.time = r["t"].num(); l.dur = r["d"].num(); l.text = r["x"].str(); l.end = r["e"].truth();

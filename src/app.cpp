@@ -5,15 +5,41 @@ App app;
 constexpr double kGap = 6;
 
 static fs::path timingFile() { return configDir() / "timing.json"; }
+// {song: {source: {by, fitted}}}. Up to 0.1.2 it was {song: by}, whichever source was shown.
+App::App() {
+    lyrics.changed = [this] { sourceShown(); };
+    lyrics.held = [this](const LyricSource& s) {
+        if (songKey.empty()) return false;
+        const Json one = Json::parse(readFile(timingFile()))[songKey];
+        const double by = s.id == timingSource ? S.offset : one[s.id]["by"].num(one.num(0));
+        return std::fabs(by) >= 0.05 && (!one.has(s.id) || one[s.id]["fitted"].truth() == s.fitted);
+    };
+}
 void App::loadTiming() {
     songKey = hex(hash64(lyr::normalise(player.title) + "\n" + lyr::normalise(player.artist)));
-    S.offset = float(Json::parse(readFile(timingFile()))[songKey.c_str()].num(0));
+    timingSource.clear(); S.offset = 0;
+}
+void App::sourceShown() {
+    if (songKey.empty() || lyrics.onScreen == timingSource) return;
+    saveTiming();
+    timingSource = lyrics.onScreen; S.offset = 0;
+    if (timingSource.empty()) return;
+    const Json one = Json::parse(readFile(timingFile()))[songKey];
+    S.offset = float(one[timingSource]["by"].num(one.num(0)));
+    saveTiming();
 }
 void App::saveTiming() {
-    if (songKey.empty()) return;
+    const LyricSource* s = nullptr;
+    for (auto& x : lyrics.sources) if (x.id == timingSource) s = &x;
+    if (songKey.empty() || timingSource.empty() || !s) return;
     Json j = Json::parse(readFile(timingFile()));
-    if (std::fabs(j[songKey.c_str()].num(0) - S.offset) < 0.01) return;
-    j.set(songKey, double(std::round(S.offset * 10) / 10));
+    Json one = j[songKey];
+    if (one.type != Json::Object) one = Json();
+    const double by = std::round(S.offset * 10) / 10;
+    if (j[songKey].num(0) == 0 && std::fabs(one[timingSource]["by"].num(0) - by) < 0.01) return;
+    if (std::fabs(by) < 0.05) one.fields.erase(timingSource);
+    else { Json o; o.set("by", by); if (s->fitted) o.set("fitted", true); one.set(timingSource, o); }
+    if (one.fields.empty()) j.fields.erase(songKey); else j.set(songKey, one);
     writeFile(timingFile(), j.dump() + "\n");
 }
 
@@ -49,6 +75,7 @@ void App::playersChanged() {
     }
     TrackInfo t{player.title, player.artist, player.album, player.url, player.length};
     lyrics.track(t);
+    sourceShown();
     art.track(t, player.art);
 }
 
