@@ -122,9 +122,9 @@ int fit(const Reading& r, const std::string& track, const std::string& by, const
     const std::string close = tight(rest);
     for (auto& n : names(by)) { const auto one = lyr::normalise(n); known = known || words(rest, one) || (one.size() > 6 && one.find(' ') <= 2 && contains(close, tight(one))); }
     // An uploader does not name the singer. Then the film or album named beside the song has to do, or a
-    // title that is not a common word and names nobody else, and only together with the same length.
+    // title that is not a common word and names nobody else, and what is short or common only together with the same length.
     const double apart = r.length > 0 && length > 0 ? std::fabs(length - r.length) : 1e9;
-    const bool vouched = !known && r.channel && !loose && ((al.size() > 2 && words(rest, al) && apart < (contains(al, " ") ? 90 : 8)) // a film's full name is hardly a coincidence
+    const bool vouched = !known && r.channel && !loose && ((al.size() > 2 && words(rest, al) && ((al.size() > 7 && contains(al, " ")) || apart < 8)) // a film's full name is no coincidence, and its videos are often cut short
              || (r.titles.size() == 1 && apart < (contains(t, " ") ? 3.5 : t.size() > 5 ? 1.8 : 0)));
     if (!known && !vouched) return 0;
     int score = 40 - 10 * loose - 12 * vouched + (vouched && al.size() > 2 && words(rest, al) ? 6 : 0) + (a == r.artist ? 5 : 0) + (lower(trim(track)) == r.exact ? 12 : 0) - 3 * int(at - r.titles.begin())

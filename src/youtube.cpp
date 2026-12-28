@@ -301,7 +301,9 @@ bool align(Lines& lines, double length, const Video& v, double videoLength, cons
         if ((slow && k > 1.02 && k < 1.5) || (fast && k < 0.98 && k > 0.6)) { for (auto& l : moved) stretch(l, k, 0); ok = true; }
     }
     if (!ok) return false;
-    std::erase_if(moved, [](auto& l) { return l.time == kCut; });
+    std::erase_if(moved, [](auto& l) { return l.time < -0.6; }); // left out, or sung before the video begins
+    for (auto& l : moved) if (l.time < 0) move(l, -l.time);
+    if (moved.empty()) return false;
     for (size_t i = 1; i < moved.size(); i++) if (moved[i].time < moved[i - 1].time - 0.05) return false;
     while (!moved.empty() && moved.back().time > videoLength) moved.pop_back(); // the video fades out early
     if (moved.size() * 3 < lines.size()) return false;
