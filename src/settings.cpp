@@ -122,7 +122,7 @@ const std::vector<Setting>& settingTable() {
         toggle("musixmatch", "Musixmatch", "Word by word", S.musixmatch);
         toggle("kugou", "KuGou", "Line by line", S.kugou);
         toggle("lrclib", "LRCLIB", "Line by line", S.lrclib);
-        toggle("youtube", "YouTube captions", "Last resort. Needs yt-dlp on this computer", S.youtube);
+        toggle("youtube", "YouTube captions", "Last resort, when nobody else has the lyrics", S.youtube);
 
         page = "System"; group = "Window";
         t.push_back({K::HotkeyPick, page, group, "hotkey", "Shortcut", "Opens and closes the player from anywhere", nullptr, 0, 1, 1, "", {}, 0});

@@ -124,8 +124,7 @@ static std::string run(const std::vector<std::string>& args, double limit) {
 // The song in its own language first: written captions, then the ones YouTube hears. When nothing says which
 // language that is, a few are taken, and the words of the song decide.
 struct Tracks { std::vector<std::string> urls; bool own = false; };
-static Tracks captionUrls(const std::string& info) {
-    const Json v = Json::parse(info);
+static Tracks captionUrls(const Json& v) {
     auto url = [](const Json& list) { for (auto& f : list.items) if (f["ext"].str() == "json3") return f["url"].str(); return std::string(); };
     const auto &written = v["subtitles"].fields, &heard = v["automatic_captions"].fields;
     std::string own = v["language"].str().substr(0, 2);
@@ -143,6 +142,30 @@ static Tracks captionUrls(const std::string& info) {
     return t;
 }
 
+// Now and then YouTube does not answer; once more is enough.
+static void ask(const std::string& what, const std::string& body, const char* has, std::function<MainFn(std::string)> done, bool again = true) {
+    net::post("https://www.youtube.com/youtubei/v1/" + what + "?prettyPrint=false", body, 8000, [=](std::string b) -> MainFn {
+        if (again && !Json::parse(b).has(has)) return [=] { ask(what, body, has, done, false); };
+        return done(b);
+    });
+}
+// YouTube's own list, in the shape yt-dlp gives it.
+static Json listed(const std::string& body) {
+    const Json reply = Json::parse(body);
+    Json written, heard, out;
+    for (auto& t : reply["captions"]["playerCaptionsTracklistRenderer"]["captionTracks"].items) {
+        std::string url = t["baseUrl"].str(), lang = t["languageCode"].str();
+        if (url.rfind("https://www.youtube.com/", 0) || lang.empty()) continue;
+        if (const size_t at = url.find("&fmt="); at != std::string::npos) url.erase(at, url.find('&', at + 1) - at);
+        Json f, one = Json::array(); f.set("ext", std::string("json3")); f.set("url", url + "&fmt=json3"); one.push(f);
+        if (t["kind"].str() == "asr") { heard.set(lang + "-orig", one); continue; }
+        if (written.has(lang)) lang += "-" + std::to_string(written.fields.size()); // two in one language
+        written.set(lang, one);
+    }
+    out.set("subtitles", written); out.set("automatic_captions", heard);
+    return out;
+}
+
 static void inspect(const std::string& id, std::function<void(Video)> done) {
     struct Both { Video v; int left = 2; };
     auto both = std::make_shared<Both>(); both->v.id = id;
@@ -157,24 +180,34 @@ static void inspect(const std::string& id, std::function<void(Video)> done) {
         for (size_t i = 1; i < quiet.size();) if (quiet[i].first <= quiet[i - 1].second) { quiet[i - 1].second = std::max(quiet[i - 1].second, quiet[i].second); quiet.erase(quiet.begin() + long(i)); } else i++;
         return [=] { both->v.quiet = quiet; part(); };
     });
-    net::work([=]() -> MainFn {
-        Tracks t;
-        if (const auto tool = helper(); !tool.empty())
-            t = captionUrls(run({tool, "--ignore-config", "--no-warnings", "--socket-timeout", "8", "--no-check-formats", "--ignore-no-formats-error", "--skip-download", "--extractor-args", "youtube:skip=hls,dash", "--dump-single-json", "https://www.youtube.com/watch?v=" + id}, 25));
-        return [=] {
-            both->v.own = t.own; both->v.captions.resize(t.urls.size()); both->left += int(t.urls.size());
-            for (size_t i = 0; i < t.urls.size(); i++) net::get(t.urls[i], 9000, [=](std::string b) -> MainFn { return [=, l = parseCaptions(b)] { both->v.captions[i] = l; part(); }; });
-            part();
+    auto fetch = [=](const Tracks& t) {
+        both->v.own = t.own; both->v.captions.resize(t.urls.size()); both->left += int(t.urls.size());
+        for (size_t i = 0; i < t.urls.size(); i++) net::get(t.urls[i], 9000, [=](std::string b) -> MainFn { return [=, l = parseCaptions(b)] { both->v.captions[i] = l; part(); }; });
+        part();
+    };
+    // YouTube lists a video's captions itself. Should that ever stop working, yt-dlp knows the way, if it is there.
+    Json client, context, body;
+    client.set("clientName", std::string("ANDROID")); client.set("clientVersion", std::string("20.10.38")); client.set("androidSdkVersion", 30.0); client.set("hl", std::string("en"));
+    context.set("client", client); body.set("context", context); body.set("videoId", id);
+    ask("player", body.dump(), "playabilityStatus", [=](std::string b) -> MainFn {
+        return [=, t = captionUrls(listed(b))] {
+            if (!t.urls.empty()) return fetch(t);
+            net::work([=]() -> MainFn {
+                Tracks found;
+                if (const auto tool = helper(); !tool.empty())
+                    found = captionUrls(Json::parse(run({tool, "--ignore-config", "--no-warnings", "--socket-timeout", "8", "--no-check-formats", "--ignore-no-formats-error", "--skip-download", "--extractor-args", "youtube:skip=hls,dash", "--dump-single-json", "https://www.youtube.com/watch?v=" + id}, 25)));
+                return [=] { fetch(found); };
+            });
         };
     });
 }
 void look(const TrackInfo& t, std::function<void(Video)> done) {
     if (const auto id = idOf(t.url); !id.empty()) return inspect(id, done);
     if (t.length <= 0) return done({});
-    Json client, context, ask;
+    Json client, context, body;
     client.set("clientName", std::string("WEB")); client.set("clientVersion", std::string("2.20261201.00.00")); client.set("hl", std::string("en"));
-    context.set("client", client); ask.set("context", context); ask.set("query", squash(t.title + " " + (contains(lower(t.title), lower(t.artist)) ? "" : t.artist)));
-    net::post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", ask.dump(), 8000, [=](std::string b) -> MainFn {
+    context.set("client", client); body.set("context", context); body.set("query", squash(t.title + " " + (contains(lower(t.title), lower(t.artist)) ? "" : t.artist)));
+    ask("search", body.dump(), "contents", [=](std::string b) -> MainFn {
         const std::string id = pick(b, t);
         return [=] { if (id.empty()) done({}); else inspect(id, done); };
     });
