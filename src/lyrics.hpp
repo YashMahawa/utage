@@ -71,7 +71,7 @@ private:
     bool asked = false, plain = false, led = false; // led: asked under the first artist alone; the services were asked at all; asked under the player's own name after the catalogue's
     std::string titled;                // the title untouched: its brackets tell where the song's name ends
     TrackInfo named() const { TrackInfo t = info; t.title = titled; return t; }
-    int request = 0, tuning = 0;
+    int request = 0, tuning = 0, showing = 0;
     std::set<std::string> pending;
     size_t shownSkip = 0;
     double shownAt = 0, startedAt = 0, queried = 0;

@@ -598,7 +598,7 @@ bool LyricStore::drifted(const LyricSource& s) const {
     return s.lastEnd > 0 && s.lastEnd - info.length > 15;
 }
 
-void LyricStore::clear() { album = {}; recognised = timed = watching = asked = plain = led = false; sources.clear(); selected.clear(); lines.clear(); pinned = false; shownAt = 0; queried = 0; revision++; }
+void LyricStore::clear() { album = {}; recognised = timed = watching = asked = plain = led = false; sources.clear(); selected.clear(); lines.clear(); pinned = false; shownAt = 0; queried = 0; showing++; revision++; }
 
 void LyricStore::track(const TrackInfo& t) {
     TrackInfo n = t;
@@ -875,14 +875,15 @@ void LyricStore::show(const LyricSource& src) {
     if (!shownAt) shownAt = now();
     loading = false;
     shownSkip = skipOf(src);
+    const int turn = ++showing; // only a later choice or another song replaces this one; a search that goes on does not
     const Lines& from = S.alignWords > 0.5f && !src.tuned.empty() ? src.tuned : src.lines;
     Lines sung(from.begin() + long(shownSkip), from.end());
     if (!S.romanise) { lines = std::move(sung); revision++; if (changed) changed(); return; }
     // Transliteration loads ICU rules, so it stays off the render thread.
-    net::work([=, this, l = std::move(sung), skip = shownSkip, id = src.id, req = request, hindi = S.hindi != 0]() mutable -> MainFn {
+    net::work([=, this, l = std::move(sung), turn, hindi = S.hindi != 0]() mutable -> MainFn {
         l = lyr::romanised(std::move(l), hindi);
         return [=, this, l = std::move(l)]() mutable {
-            if (selected != id || req != request || skip != shownSkip) return;
+            if (turn != showing) return;
             lines = std::move(l); revision++;
             if (changed) changed();
         };

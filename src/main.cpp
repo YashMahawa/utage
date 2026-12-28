@@ -359,10 +359,11 @@ int main(int argc, char** argv) {
     }
     if (argc >= 3 && std::string_view(argv[1]) == "--tune") { tuneReport(argc - 2, argv + 2); return 0; } // saved lyrics: is anything moved, and does damage get repaired
     if (argc >= 5 && std::string_view(argv[1]) == "--lyrics") { // the whole search for one song: "title" "artist" seconds ["album"]
-        loadSettings(); S.romanise = 0;
+        loadSettings(); if (argc < 7) S.romanise = 0; // a seventh word keeps the spelling settings
         TrackInfo t; t.title = argv[2]; t.artist = argv[3]; t.length = atof(argv[4]); if (argc > 5) t.album = argv[5];
         app.lyrics.track(t);
         for (const double until = now() + 50; now() < until;) { drain(); lyricTick(app.lyrics); if (app.lyrics.settled()) break; std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        for (const double until = now() + 1; now() < until;) { drain(); std::this_thread::sleep_for(std::chrono::milliseconds(10)); } // the shown text is still being prepared
         const LyricSource* c = app.lyrics.current();
         printf("%zu sources, shown: %s (%.0f s), known as: %s\n", app.lyrics.sources.size(), c ? c->name.c_str() : "none", c ? c->length : 0, app.lyrics.knownAs().c_str());
         for (auto& l : app.lyrics.lines) printf("%7.2f %5.2f  %s\n", l.time, l.dur, l.text.c_str());
