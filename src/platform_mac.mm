@@ -36,6 +36,7 @@ static void ask(const char* c) { const std::string s = c; runOnMain([s] { if (pl
 namespace plat {
 static NSWindow* native(SDL_Window* w) { return (__bridge NSWindow*)SDL_GetPointerProperty(SDL_GetWindowProperties(w), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr); }
 bool needsEvents() { return true; }
+bool displayLost() { return false; }
 bool restarts() { return true; }
 void beforeVideo() {
     SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");

@@ -122,6 +122,7 @@ static std::function<void()> onHot;
 constexpr int kHot = 0x5574;
 
 bool needsEvents() { return true; }
+bool displayLost() { return false; }
 bool restarts() { return false; }
 void beforeVideo() {
     SetCurrentProcessExplicitAppUserModelID(L"dev.agichaos.utage");

@@ -66,6 +66,7 @@ std::vector<Reading> japanese(const std::string& text);                         
 bool startAtLogin();
 void setStartAtLogin(bool on);
 bool iconShown();                             // macOS: the menu bar item is really there
+bool displayLost();                                                            // the desktop ended the connection; nothing can be drawn any more
 bool freshBackground();                                                        // return all graphics memory to the system
 bool reduceMotion();
 void trimMemory();                                                              // freed memory goes back to the system

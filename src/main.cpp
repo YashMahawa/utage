@@ -9,6 +9,7 @@
 #include <thread>
 #include <SDL3/SDL_main.h>
 #include <condition_variable>
+#include <cstdlib>
 #include <mutex>
 
 // ---- main-thread queue ------------------------------------------------------
@@ -456,6 +457,13 @@ int main(int argc, char** argv) {
     const double started = now();
     double tidyAt = started + 90; // well after the first song has loaded, then once a day
     while (!shell.quit) {
+        // The driver can wait forever on a connection that is gone, so leave without touching it. The next start gets a new one.
+        if (video && plat::displayLost()) {
+            SDL_Log("The connection to the desktop was lost");
+            if (app.settingsDirty) { saveSettings(); app.saveTiming(); }
+            plat::stopListening(); media::stop(); net::stop();
+            std::_Exit(1);
+        }
         drain();
         if (shell.quit) break;
         lyricTick(app.lyrics); app.art.tick(); app.tick(); plat::pumpHotkeys(); updates::tick();
