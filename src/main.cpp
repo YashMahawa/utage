@@ -358,6 +358,14 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (argc >= 3 && std::string_view(argv[1]) == "--tune") { tuneReport(argc - 2, argv + 2); return 0; } // saved lyrics: is anything moved, and does damage get repaired
+    if (argc >= 2 && std::string_view(argv[1]) == "--tidy") { loadSettings(); trimCache(false); std::this_thread::sleep_for(std::chrono::seconds(2)); net::stop(); return 0; }
+    if (argc >= 5 && std::string_view(argv[1]) == "--art") { // both covers of a song, as the player gets them: "title" "artist" seconds ["album"]
+        loadSettings(); app.art.setPixels(800);
+        app.art.track({argv[2], argv[3], argc > 5 ? argv[5] : "", "", atof(argv[4])}, "");
+        for (const double t0 = now(); now() - t0 < 30;) { drain(); app.art.tick(); if (now() - t0 > 2 && app.art.settled()) break; std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        printf("%s | still %s | moving %s\n", argv[2], app.art.cover ? fs::path(app.art.cover->path).filename().string().c_str() : "none", app.art.video.empty() ? "none" : fs::path(app.art.video).filename().string().c_str());
+        net::stop(); return 0;
+    }
     if (argc >= 5 && std::string_view(argv[1]) == "--dial") { // the ruler: "title" "artist" seconds [source=seconds | source | reset | play]…
         loadSettings(); S.romanise = 0;
         auto wait = [] { for (const double until = now() + 25; now() < until;) { drain(); lyricTick(app.lyrics); if (app.lyrics.settled()) break; std::this_thread::sleep_for(std::chrono::milliseconds(10)); } drain(); };
@@ -446,12 +454,14 @@ int main(int argc, char** argv) {
     run(cmd);
     bool drew = false, renew = false, reopen = false;
     const double started = now();
+    double tidyAt = started + 90; // well after the first song has loaded, then once a day
     while (!shell.quit) {
         drain();
         if (shell.quit) break;
         lyricTick(app.lyrics); app.art.tick(); app.tick(); plat::pumpHotkeys(); updates::tick();
         const bool away = !shell.window && !shell.overlay && now() - std::max(shell.hiddenAt, started) > 600;
         if (updates::wanted() || (updates::ready() && S.autoUpdate > 0.5f && away)) { renew = true; reopen = shell.window != nullptr; break; }
+        if (now() > tidyAt) { tidyAt = now() + 86400; trimCache(false); }
         if (app.settingsDirty && now() - app.settingsAt > 0.5) { app.settingsDirty = false; saveSettings(); app.saveTiming(); }
         if (!video) {
             std::unique_lock g(queueLock);

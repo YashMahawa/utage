@@ -31,6 +31,7 @@ public:
     void recheck();                    // the wanted quality changed
     void release();                    // drop decoded pixels while hidden
     void tick();
+    bool settled() const { return !searching && !asking && !looking && !held; }
 private:
     TrackInfo info;
     std::string playerArt, file;

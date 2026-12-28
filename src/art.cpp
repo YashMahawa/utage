@@ -8,6 +8,8 @@
 #include "stb_image.h"
 #pragma GCC diagnostic pop
 #include "art.hpp"
+#include <chrono>
+#include <set>
 #include "match.hpp"
 #include "youtube.hpp"
 #include "json.hpp"
@@ -191,6 +193,18 @@ void trimCache(bool all) {
                 files.push_back({it->path(), it->last_write_time(ec), it->file_size(ec)});
                 total += files.back().s;
             }
+        // Pictures no song points to any more: a smaller copy of a cover that was fetched again for a sharper screen.
+        std::set<std::string> used;
+        for (auto it = fs::directory_iterator(cacheDir() / "tracks", ec); it != fs::directory_iterator(); it.increment(ec)) {
+            if (ec) break;
+            const Json j = Json::parse(readFile(it->path()));
+            for (const char* f : {"file", "video"}) if (const std::string at = j[f].str(); !at.empty()) used.insert(fs::path(at).filename().string());
+        }
+        const auto old = fs::file_time_type::clock::now() - std::chrono::hours(48);
+        std::erase_if(files, [&](auto& f) {
+            if (f.p.parent_path().filename() != "art" || f.t > old || used.count(f.p.filename().string()) || !fs::remove(f.p, ec)) return false;
+            total -= f.s; return true;
+        });
         std::sort(files.begin(), files.end(), [](auto& a, auto& b) { return a.t < b.t; });
         for (auto& f : files) {
             if (!all && total <= limit) break;
@@ -222,7 +236,7 @@ void ArtStore::track(const TrackInfo& t, const std::string& art) {
                 const int req = ++request;
                 asking = false; since = now();
                 if (cover && !cover->card) file = cover->path;
-                if (video.empty()) { forget("still"); motion(req, ""); }
+                if (video.empty()) { forget("unmoving"); motion(req, ""); }
                 if (!sure) { search(req); if (!cover) { looking = true; fallback(req); } } else searching = false;
                 return;
             }
@@ -457,7 +471,12 @@ void ArtStore::choose(int req, std::vector<Find> found) {
         };
     });
 }
-void ArtStore::fetchCover(int req, const std::string& url) {
+void ArtStore::fetchCover(int req, const std::string& wanted) {
+    std::string url = wanted; // the same picture may be here already, larger, for another song
+    if (const size_t at = url.rfind('/'); at != url.npos && url.ends_with("bb.jpg")) for (int size : {2000, 3000}) {
+        const std::string larger = url.substr(0, at + 1) + std::to_string(size) + "x" + std::to_string(size) + "bb.jpg";
+        if (std::error_code ec; size > tier() && fs::exists(cacheDir() / "art" / (hex(hash64(larger)) + ".img"), ec)) { url = larger; break; }
+    }
     const fs::path to = cacheDir() / "art" / (hex(hash64(url)) + ".img");
     auto use = [=, this] { if (req != request) return; searching = false; sure = true; useFile(req, to.string(), true); };
     if (std::error_code ec; fs::exists(to, ec)) return use();
@@ -574,9 +593,10 @@ void ArtStore::motion(int req, const std::string& known) {
 void ArtStore::motionOnline(int req, size_t round) {
     if (req != request) return;
     if (!S.artOnline) return setVideo(req, "");
-    // "None" is remembered for three days; new releases often get theirs later.
+    // "None" is remembered for three days; new releases often get theirs later. Marks named "still" are from
+    // before 0.1.3, when songs that were not recognised got one too.
     const Json saved = Json::parse(readFile(cacheDir() / "tracks" / (hex(hash64(key)) + ".json")));
-    if (saved["key"].str() == key && double(time(nullptr)) - saved["still"].num() < 3 * 86400) return setVideo(req, "");
+    if (saved["key"].str() == key && double(time(nullptr)) - saved["unmoving"].num() < 3 * 86400) return setVideo(req, "");
     auto edition = [](std::string s) { s = lower(trim(s)); for (const char* e : {" - single", " - ep"}) if (s.size() > strlen(e) && s.ends_with(e)) s.resize(s.size() - strlen(e)); return lyr::normalise(s); };
     const match::Reading want = match::read(info, round);
     const std::string album = edition(info.album);
@@ -604,7 +624,8 @@ void ArtStore::motionOnline(int req, size_t round) {
             if (req != request) return;
             if (!pages.empty()) return motionPage(req, pages, 0);
             if (none && round + 1 < match::rounds(want)) return motionOnline(req, round + 1);
-            if (answered) remember("still", double(time(nullptr))); else later();
+            // Not recognised is not the same as no moving cover: that is asked again after a few hours.
+            if (answered) remember("unmoving", double(time(nullptr)) - (3 * 86400 - 6 * 3600)); else later();
             setVideo(req, "");
         };
     });
@@ -623,7 +644,7 @@ void ArtStore::motionPage(int req, std::vector<std::string> pages, size_t i) {
             if (req != request) return;
             if (!list.empty()) return motionClip(req, list);
             if (i + 1 < pages.size()) return motionPage(req, pages, i + 1);
-            if (answered) remember("still", double(time(nullptr))); else later();
+            if (answered) remember("unmoving", double(time(nullptr))); else later();
             setVideo(req, "");
         };
     }, {"User-Agent: Mozilla/5.0 (compatible; Utage)"});
@@ -693,4 +714,5 @@ void coverReport(const TrackInfo& t, const std::string& body, size_t round) {
     int best = 0; std::string line; Json reply = Json::parse(body);
     for (auto& r : reply["results"].items) if (const int f = match::fit(want, r["trackName"].str(), r["artistName"].str(), r["collectionName"].str(), r["trackTimeMillis"].num() / 1000); f > best) { best = f; line = r["trackName"].str() + " / " + r["artistName"].str() + " / " + r["collectionName"].str() + " / " + std::to_string(int(r["trackTimeMillis"].num() / 1000)) + " s"; }
     if (best) printf("round %zu, score %d: %s\n", round, best, line.c_str());
+    for (auto& r : reply["results"].items) if (const int f = match::fit(want, r["trackName"].str(), r["artistName"].str(), r["collectionName"].str(), r["trackTimeMillis"].num() / 1000)) printf("album %d %s %s %s\n", f, r["collectionViewUrl"].str().c_str(), r["artworkUrl100"].str().c_str(), r["collectionName"].str().c_str());
 }
