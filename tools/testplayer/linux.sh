@@ -19,7 +19,7 @@ one() {
     test "$(~/.local/bin/utage --spell "여보세요")" = "yeoboseyo"
     ~/.local/bin/utage --background & sleep 3; ~/.local/bin/utage --status; ~/.local/bin/utage --quit; wait
     if [ -n "$WINDOW" ]; then dnf -qy install sway mesa-dri-drivers mesa-libEGL procps-ng >/dev/null; sh /src/tools/testplayer/window.sh; fi
-    sh /src/website/install.sh --uninstall; test ! -e ~/.local/bin/utage' > "/tmp/utage-${1//[:\/]/-}.log" 2>&1 && echo "$1 works" || { echo "$1 FAILED"; tail -25 "/tmp/utage-${1//[:\/]/-}.log"; return 1; }
+    sh /src/website/install.sh --uninstall; test ! -e ~/.local/bin/utage' > "/tmp/utage-${1//[:\/]/-}.log" 2>&1 && echo "$1 works" || { echo "$1 FAILED"; tail -n 45 "/tmp/utage-${1//[:\/]/-}.log"; return 1; }
 }
 images="ubuntu:22.04 ubuntu:26.04 debian:12 fedora:latest opensuse/tumbleweed"
 [ "$a" = arm64 ] || images="$images archlinux:latest"

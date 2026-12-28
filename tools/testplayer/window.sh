@@ -5,13 +5,15 @@
 u=${1:-$HOME/.local/bin/utage}
 XDG_RUNTIME_DIR=$(mktemp -d); export XDG_RUNTIME_DIR; chmod 700 "$XDG_RUNTIME_DIR"
 unset DISPLAY WAYLAND_DISPLAY SWAYSOCK; log=$XDG_RUNTIME_DIR/log; pid=; desk=
-fail() { echo "window test: $1"; tail -15 "$log" "$XDG_RUNTIME_DIR/sway" 2>/dev/null; kill -9 $pid $desk 2>/dev/null; exit 1; }
+fail() { echo "window test: $1"; for f in sway log; do echo "-- $f"; tail -n 15 "$XDG_RUNTIME_DIR/$f"; done; kill -9 $pid $desk 2>/dev/null; exit 1; }
 until_true() { i=0; until eval "$1"; do i=$((i+1)); [ $i -lt 60 ] || return 1; sleep 0.25; done; }
 says() { timeout 5 "$u" --status 2>/dev/null | grep -Eq "$1"; }
 ended() { ! kill -0 "$pid" 2>/dev/null; }
 
 printf 'output HEADLESS-1 mode 1280x800\nxwayland disable\n' > "$XDG_RUNTIME_DIR/config"
-WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 sway -c "$XDG_RUNTIME_DIR/config" > "$XDG_RUNTIME_DIR/sway" 2>&1 & desk=$!
+# Distributions let sway raise its own priority. A container does not allow that and refuses to start it, but a copy is an ordinary program.
+cp "$(command -v sway)" "$XDG_RUNTIME_DIR/desktop"
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1 "$XDG_RUNTIME_DIR/desktop" -c "$XDG_RUNTIME_DIR/config" > "$XDG_RUNTIME_DIR/sway" 2>&1 & desk=$!
 until_true 'ls "$XDG_RUNTIME_DIR"/wayland-? >/dev/null 2>&1' || fail "the desktop did not start"
 WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-? | head -1)"); export WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1
 
