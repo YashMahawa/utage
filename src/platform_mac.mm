@@ -197,7 +197,7 @@ void setStartAtLogin(bool on) {
         [d writeToURL:[NSURL fileURLWithPath:@(agent().c_str())] error:nil];
     }
 }
-bool iconShown() { NSWindow* w = item.button.window; return w && (w.occlusionState & NSWindowOcclusionStateVisible) && w.frame.size.width > 1; }
+bool iconShown() { NSWindow* w = item.button.window; return w && w.frame.size.height > 1; } // a lost item keeps its width and has no height
 bool freshBackground() { // Apple's OpenGL keeps about 100 MB until the process ends
     // A new process, not a new image in this one: the menu bar belongs to the old one, and macOS
     // left an empty space there when the same process asked for a second item.
