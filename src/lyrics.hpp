@@ -60,10 +60,14 @@ public:
     void refetch();
     const LyricSource* current() const;
     bool settled() const { return pending.empty() && !loading && !watching; }
+    std::string knownAs() const { return album.title.empty() ? "" : album.title + " / " + album.artist; }
 
 private:
     TrackInfo info, album;             // as the player names it, and as the catalogue does once it is recognised
     bool recognised = false, timed = false, watching = false;
+    bool asked = false, plain = false; // the services were asked at all; asked under the player's own name after the catalogue's
+    std::string titled;                // the title untouched: its brackets tell where the song's name ends
+    TrackInfo named() const { TrackInfo t = info; t.title = titled; return t; }
     int request = 0;
     std::set<std::string> pending;
     size_t shownSkip = 0;
@@ -73,6 +77,7 @@ private:
     void get(int req, const std::string& id, const std::string& url, int timeout, std::function<Lines(const std::string&, double&)> parse);
     void settle(int req, const std::string& id, Lines lines, double length);
     void lyricsPlus(int req, size_t host);
+    void begin();                      // a new search, by the song's own name when the title is a video's
     void unanswered(int req);          // every service has replied: try harder if nothing fits
     void recognise(int req, size_t round);
     void watchVideo(int req);          // follow the cuts of a music video

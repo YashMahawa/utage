@@ -393,7 +393,7 @@ void ArtStore::fallback(int req) {
 
 void ArtStore::search(int req, size_t round) {
     searching = true;
-    match::Reading want = match::read(info);
+    const match::Reading want = match::read(info, round);
     if (round >= match::rounds(want)) return searchMore(req);
     const std::string size = std::to_string(tier());
     match::search(want, round, [=, this](std::string body) -> MainFn {
@@ -528,7 +528,7 @@ void ArtStore::motionOnline(int req, size_t round) {
     const Json saved = Json::parse(readFile(cacheDir() / "tracks" / (hex(hash64(key)) + ".json")));
     if (saved["key"].str() == key && double(time(nullptr)) - saved["motionless"].num() < 3 * 86400) return setVideo(req, "");
     auto edition = [](std::string s) { s = lower(trim(s)); for (const char* e : {" - single", " - ep"}) if (s.size() > strlen(e) && s.ends_with(e)) s.resize(s.size() - strlen(e)); return lyr::normalise(s); };
-    match::Reading want = match::read(info);
+    const match::Reading want = match::read(info, round);
     const std::string album = edition(info.album);
     match::search(want, round, [=, this](std::string body) -> MainFn {
         struct Page { std::string url, album; int score; };
@@ -637,9 +637,8 @@ void ArtStore::motionClip(int req, const std::string& list) {
 
 // utage --cover "title" "artist" [length]: how a song would be looked up, for checking the matching.
 void coverReport(const TrackInfo& t, const std::string& body, size_t round) {
-    match::Reading want = match::read(t);
+    const match::Reading want = match::read(t, round);
     if (body.empty()) { for (size_t i = 0; i < match::rounds(want); i++) puts(net::escape(want.queries[i % want.queries.size()]).c_str()); return; }
-    want.loose = round >= want.queries.size();
     int best = 0; std::string line; Json reply = Json::parse(body);
     for (auto& r : reply["results"].items) if (const int f = match::fit(want, r["trackName"].str(), r["artistName"].str(), r["collectionName"].str(), r["trackTimeMillis"].num() / 1000); f > best) { best = f; line = r["trackName"].str() + " / " + r["artistName"].str() + " / " + r["collectionName"].str() + " / " + std::to_string(int(r["trackTimeMillis"].num() / 1000)) + " s"; }
     if (best) printf("round %zu, score %d: %s\n", round, best, line.c_str());

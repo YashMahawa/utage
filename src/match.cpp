@@ -38,7 +38,7 @@ static std::string bare(std::string s) {
     if (const size_t f = lower(s).find(" feat"); f != s.npos) s.resize(f);
     return trim(s);
 }
-Reading read(const TrackInfo& t) {
+Reading read(const TrackInfo& t, size_t round) {
     Reading r;
     const std::string title = lyr::searchTitle(t.title), artist = lyr::searchArtist(t.artist);
     r.exact = lower(trim(t.title)); r.length = t.length; r.album = lyr::normalise(t.album); r.artist = lyr::normalise(artist);
@@ -65,6 +65,7 @@ Reading read(const TrackInfo& t) {
     for (auto& h : heads) { add(r.titles, lyr::normalise(h)); add(r.queries, artist + " " + h); }
     if (parts.size() > 1) { add(r.queries, parts[0] + " " + parts[1]); add(r.queries, parts[0] + " " + (who.empty() ? "" : who[0])); add(r.queries, parts[0]); }
     else if (!parts.empty() && parts[0] != title) add(r.queries, artist + " " + parts[0]);
+    r.loose = round >= r.queries.size(); // decided here: callbacks copy the reading before the search starts
     return r;
 }
 // How well a catalogue entry fits, or 0. A wrong cover is worse than a small one: the title has to be
@@ -93,10 +94,9 @@ int fit(const Reading& r, const std::string& track, const std::string& by, const
     return std::max(1, score);
 }
 size_t rounds(const Reading& r) { return r.queries.size() + std::min<size_t>(3, r.queries.size()); }
-void search(Reading& r, size_t round, BodyFn fn) {
+void search(const Reading& r, size_t round, BodyFn fn) {
     struct Reply { std::string query, body; bool done = false; std::vector<BodyFn> waiting; };
     static std::vector<std::shared_ptr<Reply>> recent;
-    r.loose = round >= r.queries.size();
     const std::string& query = r.queries[r.loose ? round - r.queries.size() : round];
     auto give = [](BodyFn fn, const std::string& body) { net::work([fn = std::move(fn), body]() -> MainFn { return fn(body); }); };
     for (auto& p : recent) if (p->query == query) { if (p->done) give(std::move(fn), p->body); else p->waiting.push_back(std::move(fn)); return; }

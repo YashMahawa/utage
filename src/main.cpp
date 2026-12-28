@@ -363,7 +363,7 @@ int main(int argc, char** argv) {
         app.lyrics.track(t);
         for (const double until = now() + 50; now() < until;) { drain(); lyricTick(app.lyrics); if (app.lyrics.settled()) break; std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
         const LyricSource* c = app.lyrics.current();
-        printf("%zu sources, shown: %s (%.0f s)\n", app.lyrics.sources.size(), c ? c->name.c_str() : "none", c ? c->length : 0);
+        printf("%zu sources, shown: %s (%.0f s), known as: %s\n", app.lyrics.sources.size(), c ? c->name.c_str() : "none", c ? c->length : 0, app.lyrics.knownAs().c_str());
         for (auto& l : app.lyrics.lines) printf("%7.2f %5.2f  %s\n", l.time, l.dur, l.text.c_str());
         net::stop();
         return 0;

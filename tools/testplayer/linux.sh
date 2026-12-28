@@ -4,10 +4,14 @@ set -e
 a=${1:-x64}; here=$(cd "$(dirname "$0")/../.." && pwd); cd "$here/dist"; { echo "Utage test"; sha256sum "Utage-linux-$a.tar.gz"; } > SHA256SUMS.txt
 one() {
   docker run --rm -v "$here:/src:ro" "$1" sh -ec '
-    if command -v apt-get >/dev/null; then apt-get -qq update; DEBIAN_FRONTEND=noninteractive apt-get -qq install -y curl libfontconfig1 libegl1 libpulse0 libwayland-client0 libsystemd0 >/dev/null
+    need() {
+    if command -v apt-get >/dev/null; then apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y curl libfontconfig1 libegl1 libpulse0 libwayland-client0 libsystemd0 >/dev/null
     elif command -v dnf >/dev/null; then dnf -qy install fontconfig libglvnd-egl pulseaudio-libs libwayland-client systemd-libs tar gzip gawk >/dev/null
     elif command -v zypper >/dev/null; then zypper -qn install curl fontconfig Mesa-libEGL1 libpulse0 libwayland-client0 libsystemd0 libopenssl3 tar gzip gawk >/dev/null
     else pacman -Syq --noconfirm fontconfig libglvnd libpulse wayland >/dev/null; fi
+    }
+    # The mirror of a distribution can be out of step for a minute. That says nothing about Utage.
+    n=0; until need; do n=$((n+1)); [ $n -lt 5 ] || { echo "packages could not be downloaded"; exit 1; }; sleep 20; done
     export UTAGE_FROM=file:///src/dist
     sh /src/website/install.sh
     ~/.local/bin/utage --version
