@@ -592,7 +592,7 @@ std::vector<Syllable> wordsFrom(const Json& a) { std::vector<Syllable> w; for (a
 const LyricSource* LyricStore::current() const { for (auto& s : sources) if (s.id == selected) return &s; return nullptr; }
 
 bool LyricStore::drifted(const LyricSource& s) const {
-    if (s.wrong) return true;
+    if (s.wrong && (S.alignWords < 0.5f || s.tuned.empty())) return true;
     if (info.length <= 0) return false;
     if (s.length > 0) return std::fabs(s.length - info.length) > 15;
     return s.lastEnd > 0 && s.lastEnd - info.length > 15;
@@ -762,7 +762,7 @@ void LyricStore::settle(int req, const std::string& id, Lines l, double length) 
     }
     inspect();
     reconsider();
-    if (pending.empty()) { loading = false; if (!sources.empty()) save(); unanswered(req); }
+    if (pending.empty()) { loading = false; if (!sources.empty()) save(); tune(); unanswered(req); }
     if (changed) changed();
 }
 
@@ -822,7 +822,7 @@ void LyricStore::watchVideo(int req) {
             return [=, this, all = std::move(all)]() mutable {
                 if (req != request) return;
                 watching = loading = false;
-                if (any) { sources = std::move(all); inspect(); }
+                if (any) { sources = std::move(all); inspect(); tune(); }
                 if (S.youtube > 0.5f && v.own && !v.captions.empty() && v.captions[0].size() >= 4 && sources.empty()) {
                     LyricSource s{.id = "youtube", .name = nameOf("youtube"), .length = info.length, .lastEnd = v.captions[0].back().time, .rank = rankFor("youtube", false), .lines = v.captions[0]};
                     for (auto& l : s.lines) l.words.clear();
@@ -875,7 +875,8 @@ void LyricStore::show(const LyricSource& src) {
     if (!shownAt) shownAt = now();
     loading = false;
     shownSkip = skipOf(src);
-    Lines sung(src.lines.begin() + long(shownSkip), src.lines.end());
+    const Lines& from = S.alignWords > 0.5f && !src.tuned.empty() ? src.tuned : src.lines;
+    Lines sung(from.begin() + long(shownSkip), from.end());
     if (!S.romanise) { lines = std::move(sung); revision++; if (changed) changed(); return; }
     // Transliteration loads ICU rules, so it stays off the render thread.
     net::work([=, this, l = std::move(sung), skip = shownSkip, id = src.id, req = request, hindi = S.hindi != 0]() mutable -> MainFn {
@@ -892,11 +893,37 @@ void LyricStore::select(const std::string& id, bool byUser) {
 }
 void LyricStore::automatic() { pinned = false; selected.clear(); shownAt = 0; reconsider(); save(); }
 void LyricStore::reload() { if (auto* c = current()) show(*c); }
+void LyricStore::retimed() {
+    const LyricSource* c = current();
+    if (c && !drifted(*c)) show(*c);
+    reconsider();
+}
+// Compares every source with every other, so it runs once they have all answered, off the main thread.
+void LyricStore::tune() {
+    if (sources.size() < 3 || std::none_of(sources.begin(), sources.end(), [](auto& s) { return s.words; })) return;
+    tuning++;
+    net::work([=, this, req = request, all = sources]() mutable -> MainFn {
+        lyr::tune(all);
+        return [=, this, all = std::move(all)]() mutable {
+            tuning--;
+            if (req != request) return;
+            bool shown = false;
+            for (auto& s : sources) for (auto& t : all) {
+                // Lines that changed in the meantime are compared again by whoever changed them.
+                if (s.id != t.id || s.lines.size() != t.lines.size() || s.lines.front().time != t.lines.front().time || (s.tuned.empty() && t.tuned.empty())) continue;
+                s.tuned = std::move(t.tuned); shown = shown || s.id == selected;
+            }
+            if (S.alignWords < 0.5f) return;
+            if (auto* c = current(); c && shown) show(*c);
+            reconsider();
+        };
+    });
+}
 
 void LyricStore::save() {
     if (key.empty()) return;
     Json j;
-    j.set("version", 3); j.set("key", key); j.set("selected", pinned ? selected : "");
+    j.set("version", 4); j.set("key", key); j.set("selected", pinned ? selected : "");
     if (!album.title.empty()) { Json a; a.set("title", album.title); a.set("artist", album.artist); a.set("album", album.album); a.set("length", album.length); j.set("song", a); }
     Json list = Json::array();
     for (auto& s : sources) {
@@ -916,17 +943,8 @@ void LyricStore::save() {
     j.set("sources", list);
     net::work([path = cacheDir() / "lyrics" / (hex(hash64(key)) + ".json"), j = std::move(j)]() -> MainFn { writeFile(path, j.dump()); return {}; });
 }
-bool LyricStore::restore() {
-    const fs::path path = cacheDir() / "lyrics" / (hex(hash64(key)) + ".json");
-    Json j = Json::parse(readFile(path));
-    if (j["key"].str() != key) return false;
-    // Before version 2 a video's lyrics were asked for under the video's name, and could be another version's.
-    if (j["version"].num() < 2 && S.online && j["selected"].str().empty() && (match::read(named()).titles.size() > 1 || match::read(named()).channel)) return false;
-    // Captions were the last resort. The song may be found by now.
-    if (j["version"].num() < 3 && S.online && j["selected"].str().empty() && j["sources"].items.size() == 1 && j["sources"].items[0]["id"].str() == "youtube") return false;
-    if (const Json a = j["song"]; !a["title"].str().empty()) { album = {a["title"].str(), a["artist"].str(), a["album"].str(), "", a["length"].num()}; recognised = true; }
-    std::error_code ec;
-    fs::last_write_time(path, fs::file_time_type::clock::now(), ec); // keep recent songs in the cache
+std::vector<LyricSource> sourcesFrom(const Json& j) {
+    std::vector<LyricSource> sources;
     for (auto& o : j["sources"].items) {
         LyricSource s;
         s.id = o["id"].str(); s.name = nameOf(s.id); s.length = o["length"].num();
@@ -942,9 +960,53 @@ bool LyricStore::restore() {
         s.rank = rankFor(s.id, s.words);
         sources.push_back(std::move(s));
     }
+    return sources;
+}
+bool LyricStore::restore() {
+    const fs::path path = cacheDir() / "lyrics" / (hex(hash64(key)) + ".json");
+    Json j = Json::parse(readFile(path));
+    if (j["key"].str() != key) return false;
+    // Before version 2 a video's lyrics were asked for under the video's name, and could be another version's.
+    if (j["version"].num() < 2 && S.online && j["selected"].str().empty() && (match::read(named()).titles.size() > 1 || match::read(named()).channel)) return false;
+    // Captions were the last resort. The song may be found by now.
+    if (j["version"].num() < 4 && S.online && j["selected"].str().empty() && j["sources"].items.size() == 1 && j["sources"].items[0]["id"].str() == "youtube") return false;
+    if (const Json a = j["song"]; !a["title"].str().empty()) { album = {a["title"].str(), a["artist"].str(), a["album"].str(), "", a["length"].num()}; recognised = true; }
+    std::error_code ec;
+    fs::last_write_time(path, fs::file_time_type::clock::now(), ec); // keep recent songs in the cache
+    for (auto& s : sourcesFrom(j)) sources.push_back(std::move(s));
     if (sources.empty() || (sources.size() == 1 && sources[0].id == "local")) { album = {}; recognised = false; return false; }
     inspect();
+    tune();
     const std::string want = j["selected"].str();
     for (auto& s : sources) if (!want.empty() && s.id == want) { pinned = true; show(s); break; }
     return true;
+}
+
+// utage --tune saved.json …: what the aligner does to real songs, as they are and after spoiling one source.
+void tuneReport(int n, char** files) {
+    auto miss = [](const Lines& a, const Lines& b) { std::vector<double> d; for (size_t i = 0; i < a.size(); i++) d.push_back(std::fabs(a[i].time - b[i].time)); std::sort(d.begin(), d.end()); return std::pair{d[d.size() / 2], d[d.size() * 9 / 10]}; };
+    for (int f = 0; f < n; f++) {
+        const Json j = Json::parse(readFile(files[f]));
+        auto all = sourcesFrom(j); if (all.empty()) continue;
+        lyr::inspect(all, j["song"]["title"].str(), j["song"]["artist"].str());
+        printf("%s: %zu sources\n", j["key"].str().substr(0, 60).c_str(), all.size());
+        const double t0 = now(); lyr::tune(all); const double took = now() - t0;
+        for (auto& s : all) if (!s.tuned.empty()) { auto [m, x] = miss(s.tuned, s.lines); printf("  moved %s%s: middle %.2f s, tenth worst %.2f s, first line %.2f -> %.2f\n", s.id.c_str(), s.wrong ? " (was rejected)" : "", m, x, s.lines[s.skip].time, s.tuned[s.skip].time); if (n < 4) for (size_t i = s.skip; i < std::min(s.lines.size(), s.skip + 60); i += 3) printf("      %7.2f -> %7.2f  %s\n", s.lines[i].time, s.tuned[i].time, s.lines[i].text.c_str()); }
+        for (auto& s : all) if (s.words && s.wrong && s.tuned.empty()) printf("  rejected and not repaired: %s (%zu lines)\n", s.id.c_str(), s.lines.size());
+        const std::vector<LyricSource> good = all;
+        for (size_t k = 0; k < good.size(); k++) if (good[k].words && good[k].tuned.empty() && !good[k].wrong) for (int kind = 0; kind < 4; kind++) {
+            auto bad = good; auto& s = bad[k]; unsigned seed = 7;
+            for (auto& l : s.lines) {
+                seed = seed * 1103515245u + 12345u;
+                const double d = kind == 0 ? 1.4 : kind == 1 ? l.time * 0.012 : kind == 2 ? (l.time < 90 ? 0.8 : -2.2) : (double(seed >> 16 & 1023) / 1023 - 0.5) * 5;
+                l.time += d; for (auto* v : {&l.words, &l.bgWords}) for (auto& w : *v) w.time += d;
+            }
+            lyr::tune(bad);
+            auto [m, x] = miss(s.lines, good[k].lines);
+            static const char* names[] = {"shift", "drift", "step", "random"};
+            if (s.tuned.empty()) printf("  spoiled %s %s: left alone (off by %.2f)\n", s.id.c_str(), names[kind], m);
+            else { auto [m2, x2] = miss(s.tuned, good[k].lines); printf("  spoiled %s %s: middle %.2f -> %.2f, tenth worst %.2f -> %.2f\n", s.id.c_str(), names[kind], m, m2, x, x2); }
+        }
+        printf("  %.0f ms\n", took * 1000);
+    }
 }

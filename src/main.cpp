@@ -357,9 +357,10 @@ int main(int argc, char** argv) {
         coverReport(t, body, argc > 5 ? size_t(atoi(argv[5])) : 0);
         return 0;
     }
-    if (argc == 5 && std::string_view(argv[1]) == "--lyrics") { // the whole search for one song: "title" "artist" seconds
+    if (argc >= 3 && std::string_view(argv[1]) == "--tune") { tuneReport(argc - 2, argv + 2); return 0; } // saved lyrics: is anything moved, and does damage get repaired
+    if (argc >= 5 && std::string_view(argv[1]) == "--lyrics") { // the whole search for one song: "title" "artist" seconds ["album"]
         loadSettings(); S.romanise = 0;
-        TrackInfo t; t.title = argv[2]; t.artist = argv[3]; t.length = atof(argv[4]);
+        TrackInfo t; t.title = argv[2]; t.artist = argv[3]; t.length = atof(argv[4]); if (argc > 5) t.album = argv[5];
         app.lyrics.track(t);
         for (const double until = now() + 50; now() < until;) { drain(); lyricTick(app.lyrics); if (app.lyrics.settled()) break; std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
         const LyricSource* c = app.lyrics.current();

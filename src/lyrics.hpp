@@ -24,6 +24,7 @@ struct LyricSource {
     size_t skip = 0;                   // title and credit lines before the singing
     bool wrong = false;                // another song, judging by the other sources
     Lines lines;                       // original script, seconds
+    Lines tuned;                       // the same words moved to where the other sources agree they are sung
 };
 struct TrackInfo { std::string title, artist, album, url; double length = 0; };
 
@@ -41,6 +42,7 @@ std::string searchArtist(std::string s);
 std::string normalise(const std::string& s);
 Lines romanised(Lines lines, bool hindi);
 void inspect(std::vector<LyricSource>& sources, const std::string& title, const std::string& artist);
+void tune(std::vector<LyricSource>& sources); // fills tuned where word timings are off and can be put right; slow, off the main thread
 }
 
 // Races every enabled service and keeps the best answer for the current track.
@@ -57,9 +59,10 @@ public:
     void select(const std::string& id, bool byUser);
     void automatic();
     void reload();                     // same track, new language settings
+    void retimed();                    // "Fix word timing" was switched
     void refetch();
     const LyricSource* current() const;
-    bool settled() const { return pending.empty() && !loading && !watching; }
+    bool settled() const { return pending.empty() && !loading && !watching && !tuning; }
     std::string knownAs() const { return album.title.empty() ? "" : album.title + " / " + album.artist; }
 
 private:
@@ -68,7 +71,7 @@ private:
     bool asked = false, plain = false, led = false; // led: asked under the first artist alone; the services were asked at all; asked under the player's own name after the catalogue's
     std::string titled;                // the title untouched: its brackets tell where the song's name ends
     TrackInfo named() const { TrackInfo t = info; t.title = titled; return t; }
-    int request = 0;
+    int request = 0, tuning = 0;
     std::set<std::string> pending;
     size_t shownSkip = 0;
     double shownAt = 0, startedAt = 0, queried = 0;
@@ -85,6 +88,7 @@ private:
     bool drifted(const LyricSource& s) const;
     void show(const LyricSource& s);
     size_t skipOf(const LyricSource& s) const;
+    void tune();
     void inspect();                    // compares the sources with each other
     void save();
     bool restore();
@@ -92,3 +96,4 @@ private:
     friend void lyricTick(LyricStore&);
 };
 void lyricTick(LyricStore& s);         // lets the grace period expire
+void tuneReport(int n, char** files);

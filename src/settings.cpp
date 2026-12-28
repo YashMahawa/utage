@@ -109,7 +109,8 @@ const std::vector<Setting>& settingTable() {
         page = "Sources"; group = "Online lookups";
         toggle("online", "Find lyrics online", "Sends the title, artist, album and length to the services below", S.online);
         toggle("skip_credits", "Skip titles and credits", "Hides lines before the singing, such as Lyrics by or Produced by", S.skipCredits);
-        toggle("art_online", "Find better covers online", "Asks the iTunes and Deezer catalogues for a sharper cover", S.artOnline);
+        toggle("align_words", "Fix word timing", "When word-by-word lyrics are off, lines them up with the services that agree", S.alignWords);
+        toggle("art_online", "Find better covers online", "Asks Apple, YouTube Music and Deezer for a sharper cover", S.artOnline);
         pick("art_quality", "Cover quality", "Auto matches the sharpest display you have used. Best covers are 2 to 5 MB each", S.artQuality, {"Auto", "1400", "2000", "Best"});
         group = "Lyrics services";
         toggle("lyricsplus", "LyricsPlus", "Word by word", S.lyricsplus);

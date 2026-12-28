@@ -122,6 +122,7 @@ Each one is a starting point. Change the typeface, size, glow, glass, background
 
 - **Follows any player** your system knows about: Spotify, browsers, music apps. It uses the media controls in Windows, Now Playing on a Mac and MPRIS on Linux.
 - **Asks several lyric sources at once**, keeps the closest match in time and trims credits from the start.
+- **Fixes word timing**: when word-by-word lyrics are off but the other services agree with each other, each line is moved to where they say it is sung. You can switch it off in **Sources**.
 - **Understands YouTube titles**: “Artist - Song (Official Video) 4K”, lo-fi and slowed uploads and label channels still find the right song and a sharp cover. When a video adds scenes or cuts parts, the lyrics move to where they are sung. The timing comes from people's marks on SponsorBlock and, if [yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed, from the video's captions. With yt-dlp, captions are also the last resort when nobody has the lyrics.
 - **Spells other scripts in Latin letters**: Hindi, Punjabi and other Indian languages, Japanese, Korean, Chinese, Thai, Russian, Greek and more. On by default, one switch to turn off.
 - **Your own files**: put `Artist - Title.lrc` in the `lyrics` folder: `~/.config/utage` on Linux, `%APPDATA%\Utage` on Windows, `~/Library/Application Support/Utage` on a Mac.

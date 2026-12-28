@@ -26,7 +26,8 @@ static bool words(const std::string& all, const std::string& some) { return !som
 // "ANIMAL OFFICIAL PLAYLIST | RANBIR KAPOOR | T-Series" uploaded the song; nobody of that name sings it.
 static bool uploader(const std::string& artist) {
     if (contains(artist, "|")) return true;
-    const std::string a = lyr::normalise(artist);
+    std::string a = artist; for (char& c : a) if (strchr("()[]:", c)) c = ' '; // "(Official Playlist)" counts too
+    a = lyr::normalise(a);
     for (const char* w : {"official", "playlist", "music", "records", "series", "entertainment", "films", "movies", "songs", "lyrics", "lyrical", "lofi", "lo fi", "label", "labels", "channel", "studios", "productions"}) if (words(a, w)) return true;
     return false;
 }
@@ -70,7 +71,11 @@ Reading read(const TrackInfo& t, size_t round) {
     const auto who = names(artist);
     const bool pipes = contains(artist, "|"); // a list of names only confuses a search
     add(r.queries, pipes ? title : artist + " " + title);
-    if (r.channel) add(r.queries, title);
+    if (r.channel) {
+        add(r.queries, title);
+        // "Yeh Jawaani Hai Deewani (Official Playlist): Ranbir Kapoor, …" starts with the film.
+        if (const size_t p = artist.find_first_of("(|:"); p != artist.npos && p > 2) if (const auto film = bare(artist.substr(0, p)); film.size() > 2) add(r.queries, title + " " + film);
+    }
     else if (who.size() > 1) add(r.queries, who[0] + " " + title); // "A, B, C & D" often finds nothing where "A" alone does
     const std::initializer_list<const char*> marks = {" - ", " – ", " — ", " | ", " // ", " ॥ ", " ‖ ", "|", ": "};
     auto parts = cut(title, marks);
@@ -112,16 +117,20 @@ int fit(const Reading& r, const std::string& track, const std::string& by, const
     std::string rest = " " + r.all + " ";
     if (const size_t p = rest.find(" " + t + " "); p != rest.npos) rest.erase(p, t.size() + 1);
     bool known = !r.artist.empty() && (contains(a, r.artist) || contains(r.artist, a));
-    for (auto& n : names(by)) known = known || words(rest, lyr::normalise(n));
+    // AR Rahman is A.R. Rahman.
+    auto tight = [](std::string s) { std::erase(s, ' '); return s; };
+    const std::string close = tight(rest);
+    for (auto& n : names(by)) { const auto one = lyr::normalise(n); known = known || words(rest, one) || (one.size() > 6 && one.find(' ') <= 2 && contains(close, tight(one))); }
     // An uploader does not name the singer. Then the film or album named beside the song has to do, or a
     // title that is not a common word and names nobody else, and only together with the same length.
     const double apart = r.length > 0 && length > 0 ? std::fabs(length - r.length) : 1e9;
-    const bool vouched = !known && r.channel && !loose && ((al.size() > 2 && words(rest, al) && apart < 8) || (r.titles.size() == 1 && apart < (contains(t, " ") ? 3.5 : t.size() > 5 ? 1.8 : 0)));
+    const bool vouched = !known && r.channel && !loose && ((al.size() > 2 && words(rest, al) && apart < (contains(al, " ") ? 90 : 8)) // a film's full name is hardly a coincidence
+             || (r.titles.size() == 1 && apart < (contains(t, " ") ? 3.5 : t.size() > 5 ? 1.8 : 0)));
     if (!known && !vouched) return 0;
     int score = 40 - 10 * loose - 12 * vouched + (vouched && al.size() > 2 && words(rest, al) ? 6 : 0) + (a == r.artist ? 5 : 0) + (lower(trim(track)) == r.exact ? 12 : 0) - 3 * int(at - r.titles.begin())
         + (!r.album.empty() && al == r.album ? 10 : !r.album.empty() && !al.empty() && (contains(al, r.album) || contains(r.album, al)) ? 5 : 0);
     const std::string low = lower(track + " " + on);
-    for (const char* other : {" mix", "version", "versión", "edit", "live", "remix", "acoustic", "karaoke", "instrumental", "slowed", "sped up", "tribute", "cover", "lofi", "lo-fi", "8-bit", "lullaby"})
+    for (const char* other : {" mix", "version", "versión", "edit", "live", "remix", "acoustic", "karaoke", "instrumental", "slowed", "sped up", "tribute", "cover", "lofi", "lo-fi", "8-bit", "lullaby", "encore", "reprise", "unplugged", "flute"})
         if (contains(low, other) && !contains(r.exact, other) && !contains(r.album, other)) { score -= 12; break; }
     if (r.length > 0 && length > 0) { const double d = std::fabs(length - r.length); score += d < 4 ? 4 : d < 12 ? 2 : -std::min(8, int(d / 12)); }
     return std::max(1, score);

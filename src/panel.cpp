@@ -37,6 +37,7 @@ void Panel::changed(const Setting& s) {
     if (k == "layout") { if (S.layout == 1 && S.lyricAlign == 0) S.lyricAlign = 2; else if (S.layout != 1 && S.lyricAlign == 2) S.lyricAlign = 0; preview.invalidate(); }
     if (k.rfind("lyric_", 0) == 0 || k == "line_gap" || k == "word_timing" || k == "font") preview.invalidate();
     if (k == "romanise" || k == "hindi" || k == "abjad" || k == "skip_credits") app.lyrics.reload();
+    if (k == "align_words") app.lyrics.retimed();
     if (k.rfind("break_", 0) == 0) preview.showBreak();
     if (k == "backdrop" && S.backdrop > 1.5f && !Scene::hasDesktop()) if (auto shots = plat::snapshots(); !shots.empty()) Scene::setDesktop(shots[0].px, shots[0].w, shots[0].h);
     if (k == "opening" || k == "open_ms") preview.showWay(int(S.opening), false);

@@ -27,7 +27,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_executable(utage src/main.cpp src/app.cpp src/scene.cpp src/lyricview.cpp src/breaks.cpp src/panel.cpp src/text.cpp src/icons.cpp src/gfx.cpp
-  src/settings.cpp src/net.cpp src/lyrics.cpp src/intro.cpp src/art.cpp src/match.cpp src/youtube.cpp src/video.cpp src/updates.cpp third_party/tweetnacl/tweetnacl.c romanisation/romanise.cpp)
+  src/settings.cpp src/net.cpp src/lyrics.cpp src/intro.cpp src/tune.cpp src/art.cpp src/match.cpp src/youtube.cpp src/video.cpp src/updates.cpp third_party/tweetnacl/tweetnacl.c romanisation/romanise.cpp)
 target_include_directories(utage PRIVATE src romanisation)
 target_link_libraries(utage PRIVATE Threads::Threads)
 option(UTAGE_RELEASE "A build for others to download, which updates itself" OFF)
