@@ -23,6 +23,13 @@ static std::vector<std::string> cut(const std::string& s, std::initializer_list<
 }
 static std::vector<std::string> names(const std::string& artist) { return cut(artist, {", ", " & ", " and ", " And ", " feat. ", " feat ", " ft. ", " Feat. ", " x ", " X ", " with ", ";", " / "}); }
 static bool words(const std::string& all, const std::string& some) { return !some.empty() && contains(" " + all + " ", " " + some + " "); }
+// "ANIMAL OFFICIAL PLAYLIST | RANBIR KAPOOR | T-Series" uploaded the song; nobody of that name sings it.
+static bool uploader(const std::string& artist) {
+    if (contains(artist, "|")) return true;
+    const std::string a = lyr::normalise(artist);
+    for (const char* w : {"official", "playlist", "music", "records", "series", "entertainment", "films", "movies", "songs", "lyrics", "lyrical", "lofi", "lo fi", "label", "labels", "channel", "studios", "productions"}) if (words(a, w)) return true;
+    return false;
+}
 // The words around a song in the name of a video.
 static std::string bare(std::string s) {
     for (size_t a; (a = s.find_first_of("([")) != s.npos;) { const size_t b = s.find(s[a] == '(' ? ')' : ']', a); s = trim(s.substr(0, a)) + (b == s.npos ? "" : " " + trim(s.substr(b + 1))); }
@@ -59,9 +66,12 @@ Reading read(const TrackInfo& t, size_t round) {
     r.all = lyr::normalise(t.artist + " " + artist) + " " + lyr::normalise(title) + " " + r.album;
     auto add = [](std::vector<std::string>& v, const std::string& x) { if (!x.empty() && std::find(v.begin(), v.end(), x) == v.end()) v.push_back(x); };
     add(r.titles, lyr::normalise(title));
-    add(r.queries, artist + " " + title);
+    r.channel = uploader(artist);
     const auto who = names(artist);
-    if (who.size() > 1) add(r.queries, who[0] + " " + title); // "A, B, C & D" often finds nothing where "A" alone does
+    const bool pipes = contains(artist, "|"); // a list of names only confuses a search
+    add(r.queries, pipes ? title : artist + " " + title);
+    if (r.channel) add(r.queries, title);
+    else if (who.size() > 1) add(r.queries, who[0] + " " + title); // "A, B, C & D" often finds nothing where "A" alone does
     const std::initializer_list<const char*> marks = {" - ", " – ", " — ", " | ", " // ", " ॥ ", " ‖ ", "|", ": "};
     auto parts = cut(title, marks);
     std::vector<std::string> heads; // "LOVER (Official Music Video) Intense" is LOVER
@@ -81,7 +91,7 @@ Reading read(const TrackInfo& t, size_t round) {
     else if (!parts.empty() && parts[0] != title) add(r.queries, artist + " " + parts[0]);
     auto ask = [&](const std::string& q, const std::string& shop) { r.asks.push_back((shop.empty() ? "" : "country=" + shop + "&") + "term=" + net::escape(q)); };
     for (auto& q : r.queries) ask(q, "");
-    r.plainest = parts.size() > 1 ? parts[0] + " " + parts[1] : r.queries[who.size() > 1 ? 1 : 0];
+    r.plainest = parts.size() > 1 ? parts[0] + " " + parts[1] : r.channel ? title : r.queries[who.size() > 1 ? 1 : 0];
     for (auto& s : shops()) ask(r.plainest, s);
     r.loose = round >= r.asks.size(); // decided here: callbacks copy the reading before the search starts
     for (size_t i = 0; i < std::min<size_t>(3, r.queries.size()); i++) ask(r.queries[i], "");
@@ -103,8 +113,12 @@ int fit(const Reading& r, const std::string& track, const std::string& by, const
     if (const size_t p = rest.find(" " + t + " "); p != rest.npos) rest.erase(p, t.size() + 1);
     bool known = !r.artist.empty() && (contains(a, r.artist) || contains(r.artist, a));
     for (auto& n : names(by)) known = known || words(rest, lyr::normalise(n));
-    if (!known) return 0;
-    int score = 40 - 10 * loose + (a == r.artist ? 5 : 0) + (lower(trim(track)) == r.exact ? 12 : 0) - 3 * int(at - r.titles.begin())
+    // An uploader does not name the singer. Then the film or album named beside the song has to do, or a
+    // title that is not a common word and names nobody else, and only together with the same length.
+    const double apart = r.length > 0 && length > 0 ? std::fabs(length - r.length) : 1e9;
+    const bool vouched = !known && r.channel && !loose && ((al.size() > 2 && words(rest, al) && apart < 8) || (r.titles.size() == 1 && apart < (contains(t, " ") ? 3.5 : t.size() > 5 ? 1.8 : 0)));
+    if (!known && !vouched) return 0;
+    int score = 40 - 10 * loose - 12 * vouched + (vouched && al.size() > 2 && words(rest, al) ? 6 : 0) + (a == r.artist ? 5 : 0) + (lower(trim(track)) == r.exact ? 12 : 0) - 3 * int(at - r.titles.begin())
         + (!r.album.empty() && al == r.album ? 10 : !r.album.empty() && !al.empty() && (contains(al, r.album) || contains(r.album, al)) ? 5 : 0);
     const std::string low = lower(track + " " + on);
     for (const char* other : {" mix", "version", "versión", "edit", "live", "remix", "acoustic", "karaoke", "instrumental", "slowed", "sped up", "tribute", "cover", "lofi", "lo-fi", "8-bit", "lullaby"})
@@ -113,6 +127,7 @@ int fit(const Reading& r, const std::string& track, const std::string& by, const
     return std::max(1, score);
 }
 size_t rounds(const Reading& r) { return r.asks.size(); }
+std::string lead(const std::string& artist) { const auto all = names(artist); return all.size() > 1 ? all[0] : ""; }
 void search(const Reading& r, size_t round, BodyFn fn) {
     struct Reply { std::string query, body; bool done = false; std::vector<BodyFn> waiting; };
     static std::vector<std::shared_ptr<Reply>> recent;

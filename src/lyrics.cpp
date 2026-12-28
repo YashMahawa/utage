@@ -598,7 +598,7 @@ bool LyricStore::drifted(const LyricSource& s) const {
     return s.lastEnd > 0 && s.lastEnd - info.length > 15;
 }
 
-void LyricStore::clear() { album = {}; recognised = timed = watching = false; sources.clear(); selected.clear(); lines.clear(); pinned = false; shownAt = 0; queried = 0; revision++; }
+void LyricStore::clear() { album = {}; recognised = timed = watching = asked = plain = led = false; sources.clear(); selected.clear(); lines.clear(); pinned = false; shownAt = 0; queried = 0; revision++; }
 
 void LyricStore::track(const TrackInfo& t) {
     TrackInfo n = t;
@@ -644,8 +644,8 @@ void LyricStore::refetch() {
 
 // Asked for the name of a video, services answer with whatever comes close. The song's own name is found first.
 void LyricStore::begin() {
-    album = {}; recognised = timed = asked = plain = false;
-    if (match::read(named()).titles.size() < 2) return fetch();
+    album = {}; recognised = timed = asked = plain = led = false;
+    if (const auto r = match::read(named()); r.titles.size() < 2 && !r.channel) return fetch();
     const int req = ++request;
     pending.clear();
     queried = info.length;
@@ -769,6 +769,12 @@ void LyricStore::settle(int req, const std::string& id, Lines l, double length) 
 // ---- songs the services do not know under that name or length ----------------
 void LyricStore::unanswered(int req) {
     if (req != request || pinned || key.empty()) return;
+    // Services file a song under its singer; the writer's name beside it hides most of them.
+    if (asked && !led && sources.size() < 4) {
+        led = true;
+        TrackInfo t = album.title.empty() ? info : album;
+        if (const std::string first = match::lead(t.artist); !first.empty() && !match::read(t).channel) { if (album.title.empty()) plain = true; t.artist = first; album = t; return fetch(); }
+    }
     // Nothing under the song's own name: the name the player gives may still be known.
     if (sources.empty() && !album.title.empty() && !plain) { plain = true; album = {}; return fetch(); }
     const bool good = std::any_of(sources.begin(), sources.end(), [&](auto& s) { return !drifted(s); });
@@ -890,7 +896,7 @@ void LyricStore::reload() { if (auto* c = current()) show(*c); }
 void LyricStore::save() {
     if (key.empty()) return;
     Json j;
-    j.set("version", 2); j.set("key", key); j.set("selected", pinned ? selected : "");
+    j.set("version", 3); j.set("key", key); j.set("selected", pinned ? selected : "");
     if (!album.title.empty()) { Json a; a.set("title", album.title); a.set("artist", album.artist); a.set("album", album.album); a.set("length", album.length); j.set("song", a); }
     Json list = Json::array();
     for (auto& s : sources) {
@@ -915,7 +921,9 @@ bool LyricStore::restore() {
     Json j = Json::parse(readFile(path));
     if (j["key"].str() != key) return false;
     // Before version 2 a video's lyrics were asked for under the video's name, and could be another version's.
-    if (j["version"].num() < 2 && S.online && j["selected"].str().empty() && match::read(named()).titles.size() > 1) return false;
+    if (j["version"].num() < 2 && S.online && j["selected"].str().empty() && (match::read(named()).titles.size() > 1 || match::read(named()).channel)) return false;
+    // Captions were the last resort. The song may be found by now.
+    if (j["version"].num() < 3 && S.online && j["selected"].str().empty() && j["sources"].items.size() == 1 && j["sources"].items[0]["id"].str() == "youtube") return false;
     if (const Json a = j["song"]; !a["title"].str().empty()) { album = {a["title"].str(), a["artist"].str(), a["album"].str(), "", a["length"].num()}; recognised = true; }
     std::error_code ec;
     fs::last_write_time(path, fs::file_time_type::clock::now(), ec); // keep recent songs in the cache

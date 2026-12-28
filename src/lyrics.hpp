@@ -65,7 +65,7 @@ public:
 private:
     TrackInfo info, album;             // as the player names it, and as the catalogue does once it is recognised
     bool recognised = false, timed = false, watching = false;
-    bool asked = false, plain = false; // the services were asked at all; asked under the player's own name after the catalogue's
+    bool asked = false, plain = false, led = false; // led: asked under the first artist alone; the services were asked at all; asked under the player's own name after the catalogue's
     std::string titled;                // the title untouched: its brackets tell where the song's name ends
     TrackInfo named() const { TrackInfo t = info; t.title = titled; return t; }
     int request = 0;
