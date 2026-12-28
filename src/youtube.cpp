@@ -27,7 +27,8 @@ std::string idOf(const std::string& url) {
 static std::string pick(const std::string& body, const TrackInfo& t) {
     const Json reply = Json::parse(body);
     const std::string want = lyr::normalise(lyr::searchTitle(match::untagged(t.title)));
-    std::string best; int top = 0;
+    const std::string channel = lyr::normalise(lyr::searchArtist(t.artist));
+    std::string best; double top = 0;
     for (auto& section : reply["contents"]["twoColumnSearchResultsRenderer"]["primaryContents"]["sectionListRenderer"]["contents"].items)
         for (auto& row : section["itemSectionRenderer"]["contents"].items) {
             const Json& v = row["videoRenderer"];
@@ -36,7 +37,10 @@ static std::string pick(const std::string& body, const TrackInfo& t) {
             for (char c : v["lengthText"]["simpleText"].str() + ":") { static int part; if (c == ':') { length = length * 60 + part; part = 0; } else if (isdigit((unsigned char)c)) part = part * 10 + (c - '0'); }
             // The length names the exact upload: the same song is there many times.
             if (id.size() != 11 || title.empty() || std::fabs(length - t.length) > 1.6) continue;
-            const int score = title == want ? 3 : contains(title, want) || contains(want, title) ? 2 : 0;
+            const int alike = title == want ? 3 : contains(title, want) || contains(want, title) ? 2 : 0;
+            // Popular songs are uploaded again and again under one name, cut a little differently: the channel that plays knows best.
+            const std::string by = lyr::normalise(lyr::searchArtist(v["ownerText"]["runs"].at(0)["text"].str()));
+            const double score = !alike ? 0 : alike + 2 * (!by.empty() && by == channel) - std::fabs(length - t.length) / 10;
             if (score > top) { top = score; best = id; }
         }
     return best;

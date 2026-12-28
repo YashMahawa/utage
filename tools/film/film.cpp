@@ -20,7 +20,7 @@
 double filmClock = 1000;
 static std::mutex lock_; static std::vector<std::function<void()>> todo_;
 void runOnMain(std::function<void()> f) { std::lock_guard g(lock_); todo_.push_back(std::move(f)); }
-static void drain() { std::vector<std::function<void()>> t; { std::lock_guard g(lock_); t.swap(todo_); } for (auto& f : t) f(); }
+void drain() { std::vector<std::function<void()>> t; { std::lock_guard g(lock_); t.swap(todo_); } for (auto& f : t) f(); }
 bool openUrl(const std::string&) { return false; }
 
 static std::vector<Player> ps;

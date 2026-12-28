@@ -42,6 +42,16 @@ std::string untagged(const std::string& title) {
     s = trim(s); while (!s.empty() && (s.back() == '|' || s.back() == ' ')) s.pop_back();
     return s.empty() ? title : s;
 }
+// "ANIMAL:Pehle Bhi Main(Full Video) | …" is a film and its song. Outside the names of videos such a colon belongs to the word.
+static std::string spaced(std::string s) {
+    const std::string low = lower(s);
+    if (!contains(s, "|") && !contains(low, "video") && !contains(low, "audio") && !contains(low, "lyric")) return s;
+    for (size_t p = 0; (p = s.find(':', p)) != s.npos; p++) {
+        size_t n = 0; while (n < p && s[p - n - 1] != ' ' && !isdigit(static_cast<unsigned char>(s[p - n - 1])) && s[p - n - 1] != '|') n++;
+        if (n > 2 && p + 1 < s.size() && s[p + 1] != ' ' && s[p + 1] != '/' && !isdigit(static_cast<unsigned char>(s[p + 1]))) s.insert(p + 1, " ");
+    }
+    return s;
+}
 // The words around a song in the name of a video.
 static std::string bare(std::string s) {
     for (size_t a; (a = s.find_first_of("([")) != s.npos;) { const size_t b = s.find(s[a] == '(' ? ')' : ']', a); s = trim(s.substr(0, a)) + (b == s.npos ? "" : " " + trim(s.substr(b + 1))); }
@@ -73,7 +83,7 @@ static const std::vector<std::string>& shops() {
 }
 Reading read(const TrackInfo& given, size_t round) {
     Reading r;
-    TrackInfo t = given; t.title = untagged(t.title);
+    TrackInfo t = given; t.title = spaced(untagged(t.title));
     const std::string title = lyr::searchTitle(t.title), artist = lyr::searchArtist(t.artist);
     r.exact = lower(trim(t.title)); r.length = t.length; r.album = lyr::normalise(t.album); r.artist = lyr::normalise(artist);
     r.all = lyr::normalise(t.artist + " " + artist) + " " + lyr::normalise(title) + " " + r.album;
