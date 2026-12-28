@@ -112,6 +112,10 @@ int fit(const Reading& r, const std::string& track, const std::string& by, const
     // Uploads shorten names or run them together; two words in common and the right artist are enough.
     const bool loose = at == r.titles.end();
     if (loose && r.loose && r.length > 0) at = std::find_if(r.titles.begin(), r.titles.end(), [&](auto& x) { return (contains(x, " ") && words(t, x)) || (contains(t, " ") && words(x, t)); });
+    // Paaro is also Paro, when the same singer sings it.
+    auto plain = [](const std::string& s) { std::string o; for (char c : s) if (o.empty() || o.back() != c) o += c; return o; };
+    const bool alike = at == r.titles.end() && t.size() > 3;
+    if (alike) at = std::find_if(r.titles.begin(), r.titles.end(), [&](auto& x) { return plain(x) == plain(t); });
     if (at == r.titles.end()) return 0;
     // The song's own name does not count as naming its artist.
     std::string rest = " " + r.all + " ";
@@ -127,12 +131,12 @@ int fit(const Reading& r, const std::string& track, const std::string& by, const
     const bool vouched = !known && r.channel && !loose && ((al.size() > 2 && words(rest, al) && ((al.size() > 7 && contains(al, " ")) || apart < 8)) // a film's full name is no coincidence, and its videos are often cut short
              || (r.titles.size() == 1 && apart < (contains(t, " ") ? 3.5 : t.size() > 5 ? 1.8 : 0)));
     if (!known && !vouched) return 0;
-    int score = 40 - 10 * loose - 12 * vouched + (vouched && al.size() > 2 && words(rest, al) ? 6 : 0) + (a == r.artist ? 5 : 0) + (lower(trim(track)) == r.exact ? 12 : 0) - 3 * int(at - r.titles.begin())
+    int score = 40 - 12 * alike - 10 * (loose && !alike) - 12 * vouched + (vouched && al.size() > 2 && words(rest, al) ? 6 : 0) + (a == r.artist ? 5 : 0) + (lower(trim(track)) == r.exact ? 12 : 0) - 3 * int(at - r.titles.begin())
         + (!r.album.empty() && al == r.album ? 10 : !r.album.empty() && !al.empty() && (contains(al, r.album) || contains(r.album, al)) ? 5 : 0);
     const std::string low = lower(track + " " + on);
     for (const char* other : {" mix", "version", "versión", "edit", "live", "remix", "acoustic", "karaoke", "instrumental", "slowed", "sped up", "tribute", "cover", "lofi", "lo-fi", "8-bit", "lullaby", "encore", "reprise", "unplugged", "flute"})
         if (contains(low, other) && !contains(r.exact, other) && !contains(r.album, other)) { score -= 12; break; }
-    if (r.length > 0 && length > 0) { const double d = std::fabs(length - r.length); score += d < 4 ? 4 : d < 12 ? 2 : -std::min(8, int(d / 12)); }
+    if (r.length > 0 && length > 0) { const double d = std::fabs(length - r.length); score += d < 4 ? 4 : d < 12 ? 2 : -std::min(8, int(d / 12)); if (r.titles.size() > 1 && r.length > length * 2) score -= 20; } // a remix is made from the full song, not from its short version
     return std::max(1, score);
 }
 size_t rounds(const Reading& r) { return r.asks.size(); }

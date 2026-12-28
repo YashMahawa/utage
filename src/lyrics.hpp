@@ -41,6 +41,7 @@ std::string searchTitle(std::string s);
 std::string searchArtist(std::string s);
 std::string normalise(const std::string& s);
 Lines romanised(Lines lines, bool hindi);
+std::string bones(const std::string& word); // a word without what spellings disagree about
 void inspect(std::vector<LyricSource>& sources, const std::string& title, const std::string& artist);
 void tune(std::vector<LyricSource>& sources); // fills tuned where word timings are off and can be put right; slow, off the main thread
 }

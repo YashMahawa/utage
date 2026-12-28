@@ -8,6 +8,8 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 #include <algorithm>
+#include <functional>
+#include <map>
 #include <cmath>
 
 namespace yt {
@@ -257,6 +259,65 @@ bool byCaptions(Lines& lines, const Lines& captions) {
     }
     return true;
 }
+// How much of what is heard has a line on screen while it is sung.
+double covered(const Lines& lines, const Lines& captions) {
+    size_t all = 0, hit = 0;
+    for (auto& w : wordsOf(captions)) {
+        all++;
+        hit += std::any_of(lines.begin(), lines.end(), [&](auto& l) { return w.at > l.time - 1.5 && w.at < l.time + std::max(2.0, l.dur) + 1.5; });
+    }
+    return all ? double(hit) / double(all) : 0;
+}
+// A remix plays the parts of a song in its own order, and some of them twice. Each stretch of the captions looks for
+// the lines it sounds like, wherever they stand in the song, and brings them along at its own speed.
+bool byPieces(Lines& lines, const Lines& captions) {
+    auto spell = [](const Lines& l) { auto w = wordsOf(lyr::romanised(l, true)); for (auto& x : w) x.text = lyr::bones(x.text); return w; };
+    const auto a = spell(lines), b = spell(captions);
+    if (a.size() < 24 || b.size() < 24 || a.size() > 1500 || b.size() > 1500) return false;
+    Lines out;
+    std::function<void(size_t, size_t)> find = [&](size_t from, size_t to) {
+        if (to - from < 10) return;
+        const size_t w = to - from + 1;
+        std::vector<int16_t> score((a.size() + 1) * w);
+        int top = 0; size_t ei = 0, ej = 0;
+        for (size_t i = 1; i <= a.size(); i++) for (size_t j = 1; j < w; j++) {
+            const int s = std::max({0, score[(i - 1) * w + j - 1] + (a[i - 1].text == b[from + j - 1].text ? 3 : -2), score[(i - 1) * w + j] - 1, score[i * w + j - 1] - 1});
+            score[i * w + j] = int16_t(s);
+            if (s > top) { top = s; ei = i; ej = j; }
+        }
+        std::vector<std::pair<size_t, size_t>> pairs; size_t i = ei, j = ej;
+        while (i && j && score[i * w + j] > 0) {
+            const int s = score[i * w + j]; const bool same = a[i - 1].text == b[from + j - 1].text;
+            if (s == score[(i - 1) * w + j - 1] + (same ? 3 : -2)) { if (same) pairs.push_back({i - 1, from + j - 1}); i--; j--; }
+            else if (s == score[(i - 1) * w + j] - 1) i--; else j--;
+        }
+        if (pairs.size() < 10) return;
+        std::reverse(pairs.begin(), pairs.end());
+        // One speed and one start for the whole piece.
+        std::vector<double> slope, rest, miss;
+        for (size_t p = 0; p < pairs.size(); p++) for (size_t q = p + 1; q < pairs.size(); q++) if (const double d = a[pairs[q].first].at - a[pairs[p].first].at; d > 8) slope.push_back((b[pairs[q].second].at - b[pairs[p].second].at) / d);
+        const double k = slope.size() < 10 ? 1 : middle(slope);
+        for (auto& [x, y] : pairs) rest.push_back(b[y].at - k * a[x].at);
+        const double start = middle(rest);
+        for (double r : rest) miss.push_back(std::fabs(r - start));
+        if (k > 0.6 && k < 1.7 && middle(miss) < 1.2) {
+            std::map<size_t, size_t> count; for (auto& x : a) count[x.line]++;
+            std::map<size_t, size_t> hit; for (auto& [x, y] : pairs) hit[a[x].line]++;
+            const size_t first = a[pairs.front().first].line, last = a[pairs.back().first].line;
+            for (size_t l = first; l <= last; l++) {
+                if ((l == first || l == last) && hit[l] * 3 < count[l]) continue; // the piece only brushes it
+                LyricLine line = lines[l]; stretch(line, k, start); out.push_back(line);
+            }
+        }
+        const size_t lo = pairs.front().second, hi = pairs.back().second;
+        find(from, lo); find(hi + 1, to);
+    };
+    find(0, b.size());
+    if (out.size() < 8) return false;
+    std::stable_sort(out.begin(), out.end(), [](auto& x, auto& y) { return x.time < y.time; });
+    lines = std::move(out);
+    return true;
+}
 // Translated captions share no words with the song, but they still appear when each line is sung.
 bool byMoments(Lines& lines, const Lines& captions, double videoLength) {
     if (lines.size() < 10 || captions.size() < 10) return false;
@@ -286,6 +347,13 @@ bool align(Lines& lines, double length, const Video& v, double videoLength, cons
     if (!ok && !v.captions.empty()) { // the same words in another script
         const Lines was = lyr::romanised(lines, true);
         for (auto& c : v.captions) if (Lines a = was; !ok && a.size() == lines.size() && byCaptions(a, lyr::romanised(c, true))) { for (size_t i = 0; i < a.size(); i++) if (a[i].time == kCut) moved[i].time = kCut; else move(moved[i], a[i].time - was[i].time); ok = true; }
+    }
+    // Only for what the plain way cannot do: it found nothing, or much of the singing is left without lines.
+    if (v.own && !v.captions.empty()) {
+        Lines plain = moved; std::erase_if(plain, [](auto& l) { return l.time == kCut; });
+        const double had = ok ? covered(plain, v.captions[0]) : 0;
+        if (Lines p = lines; had < 0.7 && byPieces(p, v.captions[0]))
+            if (const double now = covered(p, v.captions[0]); now > 0.6 && now > had + 0.2) { moved = std::move(p); ok = true; }
     }
     for (auto& c : v.captions) if (!ok) ok = byMoments(moved, c, videoLength);
     if (!ok && !v.quiet.empty() && length > 0) {

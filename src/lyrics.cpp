@@ -595,6 +595,8 @@ bool LyricStore::drifted(const LyricSource& s) const {
     if (s.wrong && (S.alignWords < 0.5f || s.tuned.empty())) return true;
     if (info.length <= 0) return false;
     if (s.length > 0) return std::fabs(s.length - info.length) > 15;
+    // It does not say how long its version is, but the song is known, and this is a remix or a loop of it.
+    if (s.id != "local" && s.id != "youtube" && album.length > 0 && info.length > album.length * 1.6) return true;
     return s.lastEnd > 0 && s.lastEnd - info.length > 15;
 }
 

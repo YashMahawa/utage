@@ -10,16 +10,16 @@
 #include <tuple>
 
 namespace lyr {
-namespace {
-struct Token { std::string text; double at; size_t line; bool first, exact; }; // exact: its moment is known, not guessed
-double middle(std::vector<double> v) { std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end()); return v[v.size() / 2]; }
-bool latin(const Lines& l) { size_t a = 0, b = 0; for (auto& x : l) for (unsigned char c : x.text) (c < 0x80 ? a : b) += c >= 0x80 || isalpha(c); return a * 3 > b; }
-// Services spell the same sung word differently once it is in Latin letters: pehle, pahle, pehley.
+// The same sung word is spelled differently once it is in Latin letters: pehle, pahle, pehley.
 std::string bones(const std::string& w) {
     std::string o;
     for (char c : w) if (!strchr("aeiouyhw", c) && (o.empty() || o.back() != c)) o += c == 'v' ? 'b' : c == 'z' ? 'j' : c;
     return o.empty() ? w.substr(0, 1) : o;
 }
+namespace {
+struct Token { std::string text; double at; size_t line; bool first, exact; }; // exact: its moment is known, not guessed
+double middle(std::vector<double> v) { std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end()); return v[v.size() / 2]; }
+bool latin(const Lines& l) { size_t a = 0, b = 0; for (auto& x : l) for (unsigned char c : x.text) (c < 0x80 ? a : b) += c >= 0x80 || isalpha(c); return a * 3 > b; }
 std::vector<Token> tokens(const Lines& lines, size_t skip, bool rough) {
     std::vector<Token> out;
     for (size_t i = skip; i < lines.size(); i++) {
