@@ -880,7 +880,7 @@ void LyricStore::show(const LyricSource& src) {
     Lines sung(from.begin() + long(shownSkip), from.end());
     if (!S.romanise) { lines = std::move(sung); revision++; if (changed) changed(); return; }
     // Transliteration loads ICU rules, so it stays off the render thread.
-    net::work([=, this, l = std::move(sung), turn, hindi = S.hindi != 0]() mutable -> MainFn {
+    net::work([=, this, l = std::move(sung), hindi = S.hindi != 0]() mutable -> MainFn {
         l = lyr::romanised(std::move(l), hindi);
         return [=, this, l = std::move(l)]() mutable {
             if (turn != showing) return;
