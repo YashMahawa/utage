@@ -142,7 +142,7 @@ Measured in December 2026 on one machine each. The Windows, macOS and Linux figu
 
 ## Privacy
 
-There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and Apple's and Deezer's search for covers. Moving covers come from the album's public Apple Music page. When the playing version does not match the album's length, the title is searched on YouTube and the start of a fingerprint of the video goes to [SponsorBlock](https://sponsor.ajay.app), whose data is under CC BY-NC-SA 4.0. Results are kept in a cache folder on your computer. Both kinds of lookup can be switched off in **Sources**. Once a day it asks GitHub whether there is a new version, unless you switch that off in **System**.
+There is no account, no tracking and no server of ours. To find lyrics and covers, Utage sends the song's title, artist, album and length to public services: lyric sources such as LRCLIB, LyricsPlus, BetterLyrics and KuGou, and the searches of Apple, YouTube Music and Deezer for covers. Moving covers come from the album's public Apple Music page. When the playing version does not match the album's length, the title is searched on YouTube and the start of a fingerprint of the video goes to [SponsorBlock](https://sponsor.ajay.app), whose data is under CC BY-NC-SA 4.0. Results are kept in a cache folder on your computer. Both kinds of lookup can be switched off in **Sources**. Once a day it asks GitHub whether there is a new version, unless you switch that off in **System**.
 
 ## Known limits
 

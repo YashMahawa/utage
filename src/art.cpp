@@ -222,7 +222,7 @@ void ArtStore::track(const TrackInfo& t, const std::string& art) {
                 const int req = ++request;
                 asking = false; since = now();
                 if (cover && !cover->card) file = cover->path;
-                if (video.empty()) { forget("motionless"); motion(req, ""); }
+                if (video.empty()) { forget("still"); motion(req, ""); }
                 if (!sure) { search(req); if (!cover) { looking = true; fallback(req); } } else searching = false;
                 return;
             }
@@ -394,7 +394,7 @@ void ArtStore::fallback(int req) {
 void ArtStore::search(int req, size_t round) {
     searching = true;
     const match::Reading want = match::read(info, round);
-    if (round >= match::rounds(want)) return searchMore(req);
+    if (round >= match::rounds(want)) return searchWide(req);
     const std::string size = std::to_string(tier());
     match::search(want, round, [=, this](std::string body) -> MainFn {
         std::vector<Find> found;
@@ -433,7 +433,7 @@ static std::vector<float> glance(const std::string& bytes) {
     return v;
 }
 void ArtStore::choose(int req, std::vector<Find> found) {
-    if (found.empty()) return searchMore(req);
+    if (found.empty()) return searchWide(req);
     const std::string mine = localPath(playerArt);
     if (found.size() == 1 || mine.empty()) return fetchCover(req, found[0].url);
     struct Round { std::vector<std::vector<float>> seen; size_t left; };
@@ -463,10 +463,60 @@ void ArtStore::fetchCover(int req, const std::string& url) {
     if (std::error_code ec; fs::exists(to, ec)) return use();
     net::get(url, 9000, [=, this](std::string b) -> MainFn {
         const bool ok = b.size() > 200 && writeFile(to, b);
-        return [=, this] { if (req != request) return; if (ok) use(); else searchMore(req); };
+        return [=, this] { if (req != request) return; if (ok) use(); else searchWide(req); };
     });
 }
-// The second catalogue, asked only when the first has no match.
+// YouTube Music knows songs from every country, also those no shop sells. Its reply is read as strictly as the others.
+struct Wide { std::string url, line; int score = 0; };
+static Wide widest(const match::Reading& want, const std::string& body, int size) {
+    Wide best;
+    const Json reply = Json::parse(body);
+    for (auto& tab : reply["contents"]["tabbedSearchResultsRenderer"]["tabs"].items)
+        for (auto& part : tab["tabRenderer"]["content"]["sectionListRenderer"]["contents"].items)
+            for (auto& entry : part["musicShelfRenderer"]["contents"].items) {
+                const Json& row = entry["musicResponsiveListItemRenderer"];
+                std::vector<std::string> cells;
+                for (auto& c : row["flexColumns"].items) { std::string t; for (auto& run : c["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"].items) t += run["text"].str(); cells.push_back(t); }
+                if (cells.size() < 2) continue;
+                std::vector<std::string> about; // "artist • album • 2:34"
+                const std::string dot = " • ";
+                for (size_t from = 0;;) { const size_t at = cells[1].find(dot, from); about.push_back(cells[1].substr(from, at == std::string::npos ? at : at - from)); if (at == std::string::npos) break; from = at + dot.size(); }
+                if (about.size() < 2) continue;
+                double length = 0; int m = 0, sec = 0;
+                if (sscanf(about.back().c_str(), "%d:%d", &m, &sec) == 2) length = m * 60 + sec;
+                const std::string album = about.size() > 2 ? about[1] : "";
+                const int score = match::fit(want, cells[0], about[0], album, length);
+                std::string url;
+                for (auto& t : row["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"].items) url = t["url"].str();
+                const size_t cut = url.rfind("=w"); // the size is part of the address
+                if (score <= best.score || cut == url.npos || url.rfind("https://", 0)) continue;
+                best = {url.substr(0, cut) + "=w" + std::to_string(size) + "-h" + std::to_string(size) + "-l90-rj", cells[0] + " / " + about[0] + " / " + album, score};
+            }
+    return best;
+}
+static std::string wideQuestion(const match::Reading& want) {
+    Json client, context, ask;
+    client.set("clientName", std::string("WEB_REMIX")); client.set("clientVersion", std::string("1.20261201.01.00")); client.set("hl", std::string("en"));
+    context.set("client", client); ask.set("context", context); ask.set("query", want.plainest); ask.set("params", std::string("EgWKAQIIAWoKEAkQBRAKEAMQBA==")); // songs only
+    return ask.dump();
+}
+void ArtStore::searchWide(int req) {
+    if (req != request) return;
+    const match::Reading want = match::read(info);
+    net::post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", wideQuestion(want), 8000, [=, this, size = tier()](std::string body) -> MainFn {
+        const std::string url = widest(want, body, size).url;
+        if (url.empty()) return [=, this] { searchMore(req); };
+        return [=, this] {
+            if (req != request) return;
+            const fs::path to = cacheDir() / "art" / (hex(hash64(url)) + ".img");
+            net::get(url, 9000, [=, this](std::string b) -> MainFn {
+                if (b.size() < 200 || !writeFile(to, b)) return [=, this] { searchMore(req); };
+                return [=, this] { if (req != request) return; searching = false; sure = true; useFile(req, to.string(), true); };
+            });
+        };
+    });
+}
+// The last catalogue, asked only when the others have no match.
 void ArtStore::searchMore(int req) {
     if (req != request) return;
     auto none = [=, this] { if (req != request) return; searching = false; if (!cover) { looking = true; if (!older.empty()) { sure = true; useFile(req, older, false); } else fallback(req); } };
@@ -526,7 +576,7 @@ void ArtStore::motionOnline(int req, size_t round) {
     if (!S.artOnline) return setVideo(req, "");
     // "None" is remembered for three days; new releases often get theirs later.
     const Json saved = Json::parse(readFile(cacheDir() / "tracks" / (hex(hash64(key)) + ".json")));
-    if (saved["key"].str() == key && double(time(nullptr)) - saved["motionless"].num() < 3 * 86400) return setVideo(req, "");
+    if (saved["key"].str() == key && double(time(nullptr)) - saved["still"].num() < 3 * 86400) return setVideo(req, "");
     auto edition = [](std::string s) { s = lower(trim(s)); for (const char* e : {" - single", " - ep"}) if (s.size() > strlen(e) && s.ends_with(e)) s.resize(s.size() - strlen(e)); return lyr::normalise(s); };
     const match::Reading want = match::read(info, round);
     const std::string album = edition(info.album);
@@ -554,7 +604,7 @@ void ArtStore::motionOnline(int req, size_t round) {
             if (req != request) return;
             if (!pages.empty()) return motionPage(req, pages, 0);
             if (none && round + 1 < match::rounds(want)) return motionOnline(req, round + 1);
-            if (answered) remember("motionless", double(time(nullptr))); else later();
+            if (answered) remember("still", double(time(nullptr))); else later();
             setVideo(req, "");
         };
     });
@@ -573,7 +623,7 @@ void ArtStore::motionPage(int req, std::vector<std::string> pages, size_t i) {
             if (req != request) return;
             if (!list.empty()) return motionClip(req, list);
             if (i + 1 < pages.size()) return motionPage(req, pages, i + 1);
-            if (answered) remember("motionless", double(time(nullptr))); else later();
+            if (answered) remember("still", double(time(nullptr))); else later();
             setVideo(req, "");
         };
     }, {"User-Agent: Mozilla/5.0 (compatible; Utage)"});
@@ -638,7 +688,8 @@ void ArtStore::motionClip(int req, const std::string& list) {
 // utage --cover "title" "artist" [length]: how a song would be looked up, for checking the matching.
 void coverReport(const TrackInfo& t, const std::string& body, size_t round) {
     const match::Reading want = match::read(t, round);
-    if (body.empty()) { for (size_t i = 0; i < match::rounds(want); i++) puts(net::escape(want.queries[i % want.queries.size()]).c_str()); return; }
+    if (body.empty()) { for (size_t i = 0; i < match::rounds(want); i++) puts(want.asks[i].c_str()); puts(wideQuestion(want).c_str()); return; }
+    if (body.find("tabbedSearchResultsRenderer") != body.npos) { const Wide w = widest(want, body, 1200); if (w.score) printf("YouTube Music, score %d: %s\n%s\n", w.score, w.line.c_str(), w.url.c_str()); return; }
     int best = 0; std::string line; Json reply = Json::parse(body);
     for (auto& r : reply["results"].items) if (const int f = match::fit(want, r["trackName"].str(), r["artistName"].str(), r["collectionName"].str(), r["trackTimeMillis"].num() / 1000); f > best) { best = f; line = r["trackName"].str() + " / " + r["artistName"].str() + " / " + r["collectionName"].str() + " / " + std::to_string(int(r["trackTimeMillis"].num() / 1000)) + " s"; }
     if (best) printf("round %zu, score %d: %s\n", round, best, line.c_str());

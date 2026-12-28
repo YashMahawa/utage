@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <SDL3/SDL_locale.h>
+#include <SDL3/SDL_stdinc.h>
 
 namespace match {
 // What a player calls a song, read every way it can be meant. Music apps name title and artist; a video
@@ -38,6 +40,18 @@ static std::string bare(std::string s) {
     if (const size_t f = lower(s).find(" feat"); f != s.npos) s.resize(f);
     return trim(s);
 }
+// Shops to ask after the American one: the reader's own, then those with the most songs found nowhere else.
+static const std::vector<std::string>& shops() {
+    static const std::vector<std::string> list = [] {
+        std::vector<std::string> l;
+        auto add = [&](const std::string& c) { if (c.size() == 2 && c != "us" && std::find(l.begin(), l.end(), c) == l.end()) l.push_back(c); };
+        int n = 0;
+        if (SDL_Locale** all = SDL_GetPreferredLocales(&n)) { for (int i = 0; i < n && l.empty(); i++) if (all[i]->country) add(lower(all[i]->country)); SDL_free(all); }
+        add("in"); add("jp");
+        return l;
+    }();
+    return list;
+}
 Reading read(const TrackInfo& t, size_t round) {
     Reading r;
     const std::string title = lyr::searchTitle(t.title), artist = lyr::searchArtist(t.artist);
@@ -65,7 +79,12 @@ Reading read(const TrackInfo& t, size_t round) {
     for (auto& h : heads) { add(r.titles, lyr::normalise(h)); add(r.queries, artist + " " + h); }
     if (parts.size() > 1) { add(r.queries, parts[0] + " " + parts[1]); add(r.queries, parts[0] + " " + (who.empty() ? "" : who[0])); add(r.queries, parts[0]); }
     else if (!parts.empty() && parts[0] != title) add(r.queries, artist + " " + parts[0]);
-    r.loose = round >= r.queries.size(); // decided here: callbacks copy the reading before the search starts
+    auto ask = [&](const std::string& q, const std::string& shop) { r.asks.push_back((shop.empty() ? "" : "country=" + shop + "&") + "term=" + net::escape(q)); };
+    for (auto& q : r.queries) ask(q, "");
+    r.plainest = parts.size() > 1 ? parts[0] + " " + parts[1] : r.queries[who.size() > 1 ? 1 : 0];
+    for (auto& s : shops()) ask(r.plainest, s);
+    r.loose = round >= r.asks.size(); // decided here: callbacks copy the reading before the search starts
+    for (size_t i = 0; i < std::min<size_t>(3, r.queries.size()); i++) ask(r.queries[i], "");
     return r;
 }
 // How well a catalogue entry fits, or 0. A wrong cover is worse than a small one: the title has to be
@@ -93,17 +112,17 @@ int fit(const Reading& r, const std::string& track, const std::string& by, const
     if (r.length > 0 && length > 0) { const double d = std::fabs(length - r.length); score += d < 4 ? 4 : d < 12 ? 2 : -std::min(8, int(d / 12)); }
     return std::max(1, score);
 }
-size_t rounds(const Reading& r) { return r.queries.size() + std::min<size_t>(3, r.queries.size()); }
+size_t rounds(const Reading& r) { return r.asks.size(); }
 void search(const Reading& r, size_t round, BodyFn fn) {
     struct Reply { std::string query, body; bool done = false; std::vector<BodyFn> waiting; };
     static std::vector<std::shared_ptr<Reply>> recent;
-    const std::string& query = r.queries[r.loose ? round - r.queries.size() : round];
+    const std::string& query = r.asks[round];
     auto give = [](BodyFn fn, const std::string& body) { net::work([fn = std::move(fn), body]() -> MainFn { return fn(body); }); };
     for (auto& p : recent) if (p->query == query) { if (p->done) give(std::move(fn), p->body); else p->waiting.push_back(std::move(fn)); return; }
     auto p = std::make_shared<Reply>(); p->query = query; p->waiting.push_back(std::move(fn));
     recent.push_back(p);
     if (recent.size() > 24) recent.erase(recent.begin());
-    net::get("https://itunes.apple.com/search?entity=song&limit=25&term=" + net::escape(query), 6000, [=](std::string body) -> MainFn {
+    net::get("https://itunes.apple.com/search?entity=song&limit=25&" + query, 6000, [=](std::string body) -> MainFn {
         return [=] {
             p->done = true; p->body = body;
             for (auto& w : p->waiting) give(std::move(w), body);

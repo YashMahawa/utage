@@ -55,6 +55,7 @@ private:
     void useFile(int req, const std::string& path, bool keep);
     void fallback(int req);
     void search(int req, size_t round = 0);
+    void searchWide(int req);          // YouTube Music
     void searchMore(int req);
     void motion(int req, const std::string& known);
     void motionOnline(int req, size_t round = 0);
