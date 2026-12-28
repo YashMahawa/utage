@@ -43,6 +43,7 @@ cmake --build "$work/build" --target utage utage-video romanisation-test
 "$work/build/romanisation-test" | tail -1
 rm -rf "$work/pack"; cmake --install "$work/build" --prefix "$work/pack/utage" >/dev/null
 cp "$here/LICENSE" "$work/pack/utage/"
+grep -q wm_capabilities "$work/pack/utage/bin/utage" || { echo "xdg-shell is older than SDL needs: no window would open"; exit 1; }
 strip "$work/pack/utage/bin/utage" "$work/pack/utage/lib/utage/libutage-video.so"
 echo "needs: $(objdump -p "$work/pack/utage/bin/utage" "$work/pack/utage/lib/utage/libutage-video.so" | awk '/NEEDED/{print $2}' | sort -u | tr '\n' ' ')"
 echo "glibc: $(objdump -T "$work/pack/utage/bin/utage" "$work/pack/utage/lib/utage/libutage-video.so" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)"

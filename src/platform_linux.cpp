@@ -235,6 +235,12 @@ void setStartAtLogin(bool on) {
     else fs::remove(autostart(), ec);
 }
 bool needsEvents() { return false; }
+bool displayLost() {
+    const char* v = SDL_GetCurrentVideoDriver();
+    if (!v || strcmp(v, "wayland")) return false;
+    auto* d = static_cast<wl_display*>(SDL_GetPointerProperty(SDL_GetGlobalProperties(), SDL_PROP_GLOBAL_VIDEO_WAYLAND_WL_DISPLAY_POINTER, nullptr));
+    return d && wl_display_get_error(d);
+}
 bool restarts() { return true; }
 void afterVideo() {}
 void waitEvents(double) {}
